@@ -1,0 +1,676 @@
+
+import re
+
+from conversation.config import (
+    SYSTEM_PROMPT,
+    SUMMARY_THRESHOLD,
+    MAX_RECENT_TURNS,
+    SUMMARY_TARGET_TOKENS,
+    OUTPUT_BUDGET,
+)
+
+from conversation.token_counter import TokenCounter
+from conversation.budget_manager import BudgetManager
+
+
+class ConversationMemory:
+
+    def __init__(self, llm):
+
+        self.llm = llm
+
+        self.counter = TokenCounter()
+        self.budget = BudgetManager(self.counter)
+
+        self.messages = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            }
+        ]
+
+        self.summary = ""
+        self.important_facts = {}
+
+    # --------------------------------------------------
+    # ADD MESSAGE
+    # --------------------------------------------------
+
+    def add_message(self, role, content):
+
+        self.messages.append({
+            "role": role,
+            "content": str(content)
+        })
+
+        if role == "user":
+            self.extract_important_facts(content)
+
+    # --------------------------------------------------
+    # GET CONVERSATION HISTORY
+    # --------------------------------------------------
+
+    def get_history(self):
+
+        return [
+            message
+            for message in self.messages
+            if message.get("role") != "system"
+        ]
+
+    # --------------------------------------------------
+    # COUNT HISTORY TOKENS
+    # --------------------------------------------------
+
+    def history_token_count(self):
+
+        return self.counter.count_messages(
+            self.get_history()
+        )
+
+    # --------------------------------------------------
+    # EXTRACT IMPORTANT FACTS
+    # --------------------------------------------------
+
+    def extract_important_facts(self, text):
+
+        text = str(text)
+
+        # Extract name only from explicit name statements.
+        name_pattern = (
+            r"\bmy name is\s+([A-Za-z][A-Za-z'-]*)"
+        )
+
+        name_match = re.search(
+            name_pattern,
+            text,
+            re.IGNORECASE
+        )
+
+        if name_match:
+
+            self.important_facts["name"] = (
+                name_match.group(1).strip()
+            )
+
+        # Extract order ID.
+        order_patterns = [
+            r"\border\s*(?:id|number)\s*(?:is|:)?\s*#?(\d+)",
+            r"\border\s*#\s*(\d+)"
+        ]
+
+        for pattern in order_patterns:
+
+            order_match = re.search(
+                pattern,
+                text,
+                re.IGNORECASE
+            )
+
+            if order_match:
+
+                self.important_facts["order_id"] = (
+                    order_match.group(1)
+                )
+
+                break
+
+    # --------------------------------------------------
+    # GET VERIFIED FACTS
+    # --------------------------------------------------
+
+    def get_verified_facts(self):
+
+        facts = []
+
+        name = self.important_facts.get("name")
+        order_id = self.important_facts.get("order_id")
+
+        if name:
+
+            facts.append(
+                f"User name: {name}"
+            )
+
+        if order_id:
+
+            facts.append(
+                f"Order ID: {order_id}"
+            )
+
+        if not facts:
+            return ""
+
+        return (
+            "Verified user facts:\n"
+            + "\n".join(facts)
+        )
+
+    # --------------------------------------------------
+    # SPLIT SUMMARY AND HISTORY
+    # --------------------------------------------------
+
+    def split_summary_and_history(self):
+
+        return self.get_history()
+
+    # --------------------------------------------------
+    # GET RECENT MESSAGES
+    # --------------------------------------------------
+
+    def get_recent_messages(self, messages=None):
+
+        if messages is None:
+            messages = self.get_history()
+
+        recent_count = MAX_RECENT_TURNS * 2
+
+        return messages[-recent_count:]
+
+    # --------------------------------------------------
+    # REBUILD MESSAGES
+    # --------------------------------------------------
+
+    def rebuild_messages(self):
+
+        rebuilt = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            }
+        ]
+
+        if self.summary:
+
+            rebuilt.append({
+                "role": "system",
+                "content": (
+                    "Summary of earlier conversation:\n"
+                    + self.summary
+                )
+            })
+
+        rebuilt.extend(
+            self.get_history()
+        )
+
+        return rebuilt
+
+    # --------------------------------------------------
+    # SLIDING WINDOW
+    # --------------------------------------------------
+
+    def sliding_window(self):
+
+        history = self.get_history()
+
+        recent_messages = self.get_recent_messages(
+            history
+        )
+
+        self.messages = [
+            {
+                "role": "system",
+                "content": SYSTEM_PROMPT
+            }
+        ]
+
+        # Preserve the conversation summary.
+        if self.summary:
+
+            self.messages.append({
+                "role": "system",
+                "content": self.summary
+            })
+
+        # Preserve the latest conversation turns.
+        self.messages.extend(recent_messages)
+
+        print(
+            "\nSliding window applied.",
+            flush=True
+        )
+
+        print(
+            "Recent messages retained:",
+            len(recent_messages),
+            flush=True
+        )
+
+    # --------------------------------------------------
+    # SUMMARISE OLD MESSAGES
+    # --------------------------------------------------
+
+    def summarize_old_messages(self, force=False):
+
+        history = self.get_history()
+
+        history_tokens = self.counter.count_messages(
+            history
+        )
+
+        print(
+            f"\nHistory tokens before summarisation: "
+            f"{history_tokens}",
+            flush=True
+        )
+
+        print(
+            f"Summary threshold: {SUMMARY_THRESHOLD}",
+            flush=True
+        )
+
+        if (
+            not force
+            and history_tokens <= SUMMARY_THRESHOLD
+        ):
+
+            print(
+                "Summary threshold not reached.",
+                flush=True
+            )
+
+            return False
+
+        recent_messages = self.get_recent_messages(
+            history
+        )
+
+        recent_count = len(recent_messages)
+
+        old_messages = (
+            history[:-recent_count]
+            if recent_count
+            else history
+        )
+
+        if not old_messages:
+
+            print(
+                "No older messages available for summarisation.",
+                flush=True
+            )
+
+            return False
+
+        print(
+            "\nSummarising older conversation...",
+            flush=True
+        )
+
+        summarisation_input = []
+
+        # Include previous summary.
+        if self.summary:
+
+            summarisation_input.append({
+                "role": "assistant",
+                "content": self.summary
+            })
+
+        summarisation_input.extend(
+            old_messages
+        )
+
+        # Include verified important facts.
+        facts = self.get_verified_facts()
+
+        if facts:
+
+            summarisation_input.append({
+                "role": "user",
+                "content": facts
+            })
+
+        new_summary = self.summarize_in_chunks(
+            summarisation_input
+        )
+
+        if new_summary and new_summary.strip():
+
+            self.summary = new_summary.strip()
+
+            self.preserve_important_facts()
+
+            self.messages = [
+                {
+                    "role": "system",
+                    "content": SYSTEM_PROMPT
+                },
+                {
+                    "role": "system",
+                    "content": self.summary
+                }
+            ]
+
+            self.messages.extend(
+                recent_messages
+            )
+
+            print(
+                "Summary updated successfully.",
+                flush=True
+            )
+
+            print(
+                "Summary token count:",
+                self.counter.count_text(self.summary),
+                flush=True
+            )
+
+            return True
+
+        print(
+            "Summary generation returned empty content.",
+            flush=True
+        )
+
+        return False
+
+    # --------------------------------------------------
+    # SUMMARISE IN CHUNKS
+    # --------------------------------------------------
+
+    def summarize_in_chunks(self, messages):
+
+        if not messages:
+            return ""
+
+        chunk_limit = 1500
+
+        chunks = []
+        current_chunk = []
+        current_tokens = 0
+
+        for message in messages:
+
+            message_tokens = self.counter.count_messages(
+                [message]
+            )
+
+            if (
+                current_chunk
+                and current_tokens + message_tokens > chunk_limit
+            ):
+
+                chunks.append(current_chunk)
+
+                current_chunk = []
+                current_tokens = 0
+
+            current_chunk.append(message)
+
+            current_tokens += message_tokens
+
+        if current_chunk:
+            chunks.append(current_chunk)
+
+        summaries = []
+
+        for index, chunk in enumerate(
+            chunks,
+            start=1
+        ):
+
+            print(
+                f"Summarising chunk {index}/{len(chunks)}...",
+                flush=True
+            )
+
+            # Check budget before every summarisation call.
+            self.budget.check_budget(
+                chunk,
+                context="",
+                output_tokens=SUMMARY_TARGET_TOKENS
+            )
+
+            chunk_summary = self.llm.summarize(
+                chunk
+            )
+
+            if chunk_summary and chunk_summary.strip():
+
+                summaries.append(
+                    chunk_summary.strip()
+                )
+
+        return "\n\n".join(summaries)
+
+    # --------------------------------------------------
+    # PRESERVE IMPORTANT FACTS
+    # --------------------------------------------------
+
+    def preserve_important_facts(self):
+
+        name = self.important_facts.get("name")
+        order_id = self.important_facts.get("order_id")
+
+        current_summary = self.summary.lower()
+
+        missing_facts = []
+
+        if (
+            name
+            and name.lower() not in current_summary
+        ):
+
+            missing_facts.append(
+                f"User name: {name}"
+            )
+
+        if (
+            order_id
+            and order_id not in current_summary
+        ):
+
+            missing_facts.append(
+                f"Order ID: {order_id}"
+            )
+
+        if missing_facts:
+
+            self.summary += (
+                "\n\nVerified user facts:\n"
+                + "\n".join(missing_facts)
+            )
+
+    # --------------------------------------------------
+    # PREPARE MESSAGES FOR LLM
+    # --------------------------------------------------
+
+    def prepare_messages(self):
+
+        history_tokens = self.history_token_count()
+
+        if history_tokens > SUMMARY_THRESHOLD:
+
+            self.summarize_old_messages()
+
+        if self.summary:
+
+            self.sliding_window()
+
+        return self.rebuild_messages()
+
+    # --------------------------------------------------
+    # CHAT
+    # --------------------------------------------------
+
+    def chat(self, user_message):
+
+        # Store user message.
+        self.add_message(
+            "user",
+            user_message
+        )
+
+        # Prepare system prompt, summary and history.
+        messages = self.prepare_messages()
+
+        # Check budget before every normal LLM call.
+        budget_info = self.budget.check_budget(
+            messages,
+            context="",
+            output_tokens=OUTPUT_BUDGET
+        )
+
+        print(
+            "\nToken Budget:",
+            flush=True
+        )
+
+        print(
+            budget_info,
+            flush=True
+        )
+
+        # Generate response.
+        answer = self.llm.chat(
+            messages,
+            max_tokens=250
+        )
+
+        # Store assistant response.
+        self.add_message(
+            "assistant",
+            answer
+        )
+
+        return answer
+
+    # --------------------------------------------------
+    # FINALISE CONVERSATION MEMORY
+    # --------------------------------------------------
+
+    def finalize(self):
+
+        print(
+            "\nFinalising conversation memory...",
+            flush=True
+        )
+
+        history = self.split_summary_and_history()
+
+        final_input = []
+
+        # Include previous summary.
+        if self.summary:
+
+            final_input.append({
+                "role": "assistant",
+                "content": self.summary
+            })
+
+        # Include remaining conversation.
+        final_input.extend(history)
+
+        # Include verified facts.
+        facts = self.get_verified_facts()
+
+        if facts:
+
+            final_input.append({
+                "role": "user",
+                "content": facts
+            })
+
+        if final_input:
+
+            final_summary = self.summarize_in_chunks(
+                final_input
+            )
+
+            if final_summary and final_summary.strip():
+
+                self.summary = final_summary.strip()
+
+        # Ensure important facts survive summarisation.
+        self.preserve_important_facts()
+
+        # Apply sliding window.
+        self.sliding_window()
+
+        print(
+            "\nFinal conversation summary prepared.",
+            flush=True
+        )
+
+        print(
+            "Final summary token count:",
+            self.counter.count_text(self.summary),
+            flush=True
+        )
+
+        return self.summary
+
+    # --------------------------------------------------
+    # VERIFY IMPORTANT FACT
+    # --------------------------------------------------
+
+    def verify_important_fact(self, fact):
+
+        fact = str(fact).lower()
+
+        searchable_text = (
+            self.summary
+            + " "
+            + str(self.messages)
+            + " "
+            + self.get_verified_facts()
+        ).lower()
+
+        return fact in searchable_text
+
+    # --------------------------------------------------
+    # DISPLAY MEMORY
+    # --------------------------------------------------
+
+    def display_memory(self):
+
+        print(
+            "\n" + "=" * 65,
+            flush=True
+        )
+
+        print(
+            "CONVERSATION MEMORY",
+            flush=True
+        )
+
+        print(
+            "=" * 65,
+            flush=True
+        )
+
+        print(
+            "\nSummary:",
+            flush=True
+        )
+
+        print(
+            self.summary or "No summary available.",
+            flush=True
+        )
+
+        print(
+            "\nImportant Facts:",
+            flush=True
+        )
+
+        print(
+            self.get_verified_facts()
+            or "No important facts found.",
+            flush=True
+        )
+
+        print(
+            "\nRecent History Messages:",
+            len(self.get_history()),
+            flush=True
+        )
+
+        print(
+            "\nHistory Token Count:",
+            self.history_token_count(),
+            flush=True
+        )

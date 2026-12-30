@@ -1,0 +1,68 @@
+from conversation.memory_manager import ConversationMemory
+
+
+class FakeLLM:
+
+    def chat(self, messages, max_tokens=1000):
+        return "Test response"
+
+    def summarize(self, messages):
+        return (
+            "User name is Arun. "
+            "Important order ID is 1001. "
+            "User is learning AI and Python."
+        )
+
+
+def test_important_fact_survives_summary():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.add_message(
+        "user",
+        "My name is Arun. My order ID is 1001."
+    )
+
+    memory.add_message(
+        "assistant",
+        "Hello Arun. I will help with order 1001."
+    )
+
+    # Add enough conversation history
+    # to exceed the summary threshold.
+    for i in range(100):
+
+        memory.add_message(
+            "user",
+            f"Explain machine learning topic number {i}. "
+            + ("Please explain this in detail. " * 15)
+        )
+
+        memory.add_message(
+            "assistant",
+            f"Machine learning explanation {i}. "
+            + ("This is an example explanation. " * 15)
+        )
+
+    assert memory.history_token_count() > 2000
+
+    memory.summarize_old_messages()
+
+    assert "Arun" in memory.summary
+
+    assert "1001" in memory.summary
+
+
+def test_summary_preserved_in_messages():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summary = (
+        "Name: Arun. Order ID: 1001."
+    )
+
+    memory.sliding_window()
+
+    assert "Arun" in memory.messages[1]["content"]
+
+    assert "1001" in memory.messages[1]["content"]
