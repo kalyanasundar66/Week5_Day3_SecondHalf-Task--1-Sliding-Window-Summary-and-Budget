@@ -133,3 +133,58 @@ def test_rebuild_messages_includes_summary_only_once():
     # Verify recent conversation is preserved.
     assert rebuilt[-2]["content"] == "What is my order status?"
     assert rebuilt[-1]["content"] == "Let me check your order."
+    
+
+def test_finalize_does_not_duplicate_existing_summary():
+
+    class RecordingFakeLLM(FakeLLM):
+
+        def __init__(self):
+            self.received_messages = []
+
+        def summarize(self, messages):
+
+            self.received_messages.extend(messages)
+
+            return "Final conversation summary."
+
+    fake_llm = RecordingFakeLLM()
+
+    memory = ConversationMemory(fake_llm)
+
+    existing_summary = (
+        "User name: Arun\n"
+        "Order ID: 1001"
+    )
+
+    memory.summary = existing_summary
+
+    # Simulate the summary already stored in conversation history.
+    memory.add_message(
+        "assistant",
+        existing_summary
+    )
+
+    memory.add_message(
+        "user",
+        "What is my order status?"
+    )
+
+    memory.add_message(
+        "assistant",
+        "Let me check your order."
+    )
+
+    # Finalise the conversation.
+    memory.finalize()
+
+    # Check how many times the existing summary was sent.
+    received_text = "\n".join(
+        message.get("content", "")
+        for message in fake_llm.received_messages
+    )
+
+    assert received_text.count("User name: Arun") == 1
+    assert received_text.count("Order ID: 1001") == 1
+
+    assert memory.summary == "Final conversation summary."

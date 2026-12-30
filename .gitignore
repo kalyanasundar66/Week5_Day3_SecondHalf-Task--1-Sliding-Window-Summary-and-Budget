@@ -19,3 +19,6 @@ venv/
 
 # Logs
 *.log
+
+# Generated execution output
+run_output.txt

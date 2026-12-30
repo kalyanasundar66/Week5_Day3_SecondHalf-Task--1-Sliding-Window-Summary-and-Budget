@@ -150,13 +150,32 @@ class ConversationMemory:
     # SPLIT SUMMARY AND HISTORY
     # --------------------------------------------------
 
+   
     def split_summary_and_history(self):
 
-        return self.get_history()
+        summary_contents = set()
 
-    # --------------------------------------------------
-    # GET RECENT MESSAGES
-    # --------------------------------------------------
+        if self.summary:
+            summary_contents = {
+                self.summary,
+                "Summary of earlier conversation:\n" + self.summary
+            }
+
+        history = [
+            message
+            for message in self.get_history()
+            if not (
+                message.get("role") == "assistant"
+                and message.get("content", "") in summary_contents
+            )
+        ]
+
+        return history
+
+
+        # --------------------------------------------------
+        # GET RECENT MESSAGES
+        # --------------------------------------------------
 
     def get_recent_messages(self, messages=None):
 
