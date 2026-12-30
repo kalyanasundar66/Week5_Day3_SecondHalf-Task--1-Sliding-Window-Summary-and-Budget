@@ -1,7 +1,7 @@
 import pytest
 
 from conversation.token_counter import TokenCounter
-
+from conversation.config import OUTPUT_BUDGET
 from conversation.budget_manager import (
     BudgetManager,
     BudgetExceededError
@@ -97,4 +97,29 @@ def test_context_budget_exceeded():
             messages,
             context="Context information. " * 1000,
             output_tokens=500
+        )
+        
+def test_history_budget_exceeded():
+
+    from conversation.budget_manager import BudgetExceededError
+    from conversation.config import HISTORY_BUDGET
+
+    messages = [
+        {
+            "role": "system",
+            "content": "System prompt"
+        },
+        {
+            "role": "user",
+            "content": "word " * (HISTORY_BUDGET * 2)
+        }
+    ]
+
+    manager = BudgetManager(TokenCounter())
+
+    with pytest.raises(BudgetExceededError):
+        manager.check_budget(
+            messages,
+            context="",
+            output_tokens=OUTPUT_BUDGET
         )

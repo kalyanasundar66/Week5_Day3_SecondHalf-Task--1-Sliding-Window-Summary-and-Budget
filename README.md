@@ -38,6 +38,8 @@ The project implements the following requirements:
 - Run a 20-turn conversation.
 - Display token counts before and after trimming.
 - Verify that an important early conversation fact survives summarisation.
+- Preserve important facts such as user names and order IDs.
+- Test sliding-window, summarisation, and budget-management functionality.
 
 ---
 
@@ -127,9 +129,13 @@ Activate the virtual environment:
 
 ### 3. Install Dependencies
 
+Upgrade pip:
+
 ```powershell
 python -m pip install --upgrade pip
 ```
+
+Install the project dependencies:
 
 ```powershell
 pip install -r requirements.txt
@@ -255,7 +261,33 @@ The process:
 
 The generated summary is stored as an assistant-role message and included in subsequent LLM requests.
 
-### 4. Token Budget Management
+### 4. Duplicate Summary Prevention
+
+The memory manager prevents previously generated summaries from being added repeatedly to normal conversation history.
+
+It:
+
+- Identifies existing summary messages.
+- Excludes duplicate summaries when rebuilding messages.
+- Prevents the previous summary from being included twice during summarisation.
+- Keeps the system prompt and recent conversation messages intact.
+
+This reduces unnecessary token consumption and prevents repeated summary content.
+
+### 5. Important Fact Preservation
+
+The application extracts important information from user messages.
+
+Currently, it supports:
+
+- User names from explicit statements such as `My name is Arun`.
+- Order IDs from statements such as `My order ID is 1001`.
+
+The extracted facts are included during summarisation and checked after summary generation.
+
+If an important fact is missing from the generated summary, the memory manager adds the verified fact back into the summary.
+
+### 6. Token Budget Management
 
 The budget manager checks token consumption before an LLM request.
 
@@ -267,7 +299,7 @@ It validates:
 - Output budget.
 - Total token budget.
 
-If a configured budget is exceeded, the application rejects the request rather than proceeding with an over-budget call.
+If a configured budget is exceeded, the application raises a `BudgetExceededError` rather than proceeding with an over-budget call.
 
 The sliding window and summarisation mechanisms help prepare the conversation before the next LLM request.
 
@@ -327,7 +359,7 @@ During execution, the application detected that conversation history exceeded th
 Example execution output:
 
 ```text
-History tokens before summarisation: 3351
+History tokens before summarisation: 3170
 Summary threshold: 2000
 
 Summarising older conversation...
@@ -335,11 +367,11 @@ Summarising chunk 1/1...
 Summary updated successfully.
 
 Token-aware sliding window applied.
-Summary tokens: 61
-Recent history tokens: 2929
-Total history tokens: 2990
+Summary tokens: 91
+Recent history tokens: 2432
+Total history tokens: 2523
 History budget: 3000
-Recent messages retained: 8
+Recent messages retained: 10
 ```
 
 The number of retained messages varies according to the available token budget.
@@ -350,6 +382,14 @@ The application preserves the system prompt, summary, and the most recent messag
 
 The application successfully generated a final conversation summary.
 
+The final summary covered the discussion of:
+
+- Vector databases and embeddings.
+- Conversation memory.
+- Short-term and long-term memory.
+- Tokenisation and context-window limitations.
+- Sliding-window memory.
+
 Important information preserved:
 
 ```text
@@ -359,10 +399,12 @@ Order ID: 1001
 
 ### Final Memory Verification
 
+Actual execution output:
+
 ```text
-===============================================================
+=================================================================
 FINAL MEMORY VERIFICATION
-===============================================================
+=================================================================
 
 Important Fact Verification:
 
@@ -370,11 +412,11 @@ User name (Arun): PASS
 Order ID (1001): PASS
 
 Final History Token Count:
-2056 tokens
+2146 tokens
 
-===============================================================
+=================================================================
 20-TURN CONVERSATION COMPLETED
-===============================================================
+=================================================================
 ```
 
 ### Final Execution Metrics
@@ -382,10 +424,11 @@ Final History Token Count:
 | Metric | Actual Result |
 |---|---:|
 | Total conversation turns | 20 |
-| Final summary token count | 914 |
-| Final history token count | 2,056 |
+| Final summary token count | 207 |
+| Final history token count | 2,146 |
 | Configured history budget | 3,000 |
-| Recent history messages | 5 |
+| Remaining history budget | 854 |
+| Recent history messages | 11 |
 | User name verification | PASS |
 | Order ID verification | PASS |
 
@@ -405,6 +448,8 @@ python -m pytest -v
 
 ### Test Results
 
+Actual test execution:
+
 ```text
 ==================================================
 test session starts
@@ -414,15 +459,17 @@ tests/test_budget.py::test_budget_within_limit PASSED
 tests/test_budget.py::test_system_budget_exceeded PASSED
 tests/test_budget.py::test_output_budget_exceeded PASSED
 tests/test_budget.py::test_context_budget_exceeded PASSED
+tests/test_budget.py::test_history_budget_exceeded PASSED
 
 tests/test_sliding_window.py::test_sliding_window PASSED
 tests/test_sliding_window.py::test_system_prompt_preserved PASSED
 
 tests/test_summarization.py::test_important_fact_survives_summary PASSED
 tests/test_summarization.py::test_summary_preserved_in_messages PASSED
+tests/test_summarization.py::test_rebuild_messages_includes_summary_only_once PASSED
 
 ==================================================
-8 passed in 1.70s
+10 passed in 1.65s
 ==================================================
 ```
 
@@ -430,12 +477,27 @@ tests/test_summarization.py::test_summary_preserved_in_messages PASSED
 
 | Test File | Tests | Result |
 |---|---:|---|
-| `test_budget.py` | 4 | PASS |
+| `test_budget.py` | 5 | PASS |
 | `test_sliding_window.py` | 2 | PASS |
-| `test_summarization.py` | 2 | PASS |
-| **Total** | **8** | **8 PASSED** |
+| `test_summarization.py` | 3 | PASS |
+| **Total** | **10** | **10 PASSED** |
 
-All eight automated tests passed successfully.
+### Test Coverage
+
+The automated tests verify:
+
+1. Token budget validation within the configured limit.
+2. System prompt budget enforcement.
+3. Output budget enforcement.
+4. Context budget enforcement.
+5. Conversation history budget enforcement.
+6. Sliding-window behaviour.
+7. System prompt preservation.
+8. Important fact preservation during summarisation.
+9. Summary preservation after applying the sliding window.
+10. Duplicate summary prevention during message rebuilding.
+
+**Result:** All 10 automated tests passed successfully.
 
 ---
 
@@ -467,7 +529,9 @@ This captures both standard output and error output.
 - Token counting using `tiktoken`.
 - LLM-based conversation summarisation.
 - Chunk-based summarisation.
-- Preservation and verification of important facts.
+- Duplicate summary prevention.
+- Important fact extraction and preservation.
+- Important fact verification.
 - Final conversation memory generation.
 - Automated testing with pytest.
 - Local LLM execution using Ollama.
@@ -484,8 +548,9 @@ Through this project, the following concepts were implemented and demonstrated:
 4. Managing token budgets before LLM requests.
 5. Maintaining important facts across long conversations.
 6. Implementing chunk-based conversation summarisation.
-7. Integrating a local LLM through an OpenAI-compatible API.
-8. Testing conversation-memory functionality using pytest.
+7. Preventing duplicate summary content.
+8. Integrating a local LLM through an OpenAI-compatible API.
+9. Testing conversation-memory functionality using pytest.
 
 ---
 
@@ -495,7 +560,9 @@ This project demonstrates how an LLM-based application can manage long conversat
 
 The application successfully completed a 20-turn conversation, generated summaries when the conversation history exceeded the configured threshold, and preserved important information from the beginning of the conversation.
 
-All eight automated tests passed successfully.
+The implementation also prevents duplicate summaries and validates system, history, context, output, and total token budgets.
+
+All 10 automated tests passed successfully.
 
 **Project Status: Completed Successfully**
 

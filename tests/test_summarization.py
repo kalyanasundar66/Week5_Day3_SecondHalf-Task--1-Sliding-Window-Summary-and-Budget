@@ -86,3 +86,50 @@ def test_summary_preserved_in_messages():
     assert "Arun" in memory.messages[1]["content"]
 
     assert "1001" in memory.messages[1]["content"]
+    
+def test_rebuild_messages_includes_summary_only_once():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summary = (
+        "User name: Arun\n"
+        "Order ID: 1001"
+    )
+
+    # Simulate a summary already stored in conversation history.
+    memory.add_message(
+        "assistant",
+        memory.summary
+    )
+
+    memory.add_message(
+        "user",
+        "What is my order status?"
+    )
+
+    memory.add_message(
+        "assistant",
+        "Let me check your order."
+    )
+
+    rebuilt = memory.rebuild_messages()
+
+    # Find messages containing the summary.
+    summary_messages = [
+        message
+        for message in rebuilt
+        if (
+            message["role"] == "assistant"
+            and "User name: Arun" in message["content"]
+            and "Order ID: 1001" in message["content"]
+        )
+    ]
+
+    assert len(summary_messages) == 1
+
+    # Verify system prompt remains first.
+    assert rebuilt[0]["role"] == "system"
+
+    # Verify recent conversation is preserved.
+    assert rebuilt[-2]["content"] == "What is my order status?"
+    assert rebuilt[-1]["content"] == "Let me check your order."

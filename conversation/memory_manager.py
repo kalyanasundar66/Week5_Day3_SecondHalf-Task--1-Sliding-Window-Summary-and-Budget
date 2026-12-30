@@ -190,9 +190,26 @@ class ConversationMemory:
                 )
             })
 
-        rebuilt.extend(
-            self.get_history()
-        )
+        # Identify both possible formats of the stored summary.
+        summary_contents = set()
+
+        if self.summary:
+            summary_contents = {
+                self.summary,
+                "Summary of earlier conversation:\n" + self.summary
+            }
+
+        # Remove any existing summary from normal history.
+        history = [
+            message
+            for message in self.get_history()
+            if not (
+                message.get("role") == "assistant"
+                and message.get("content", "") in summary_contents
+            )
+        ]
+
+        rebuilt.extend(history)
 
         return rebuilt
 
@@ -297,8 +314,28 @@ class ConversationMemory:
 
     def summarize_old_messages(self, force=False):
 
+        # Get conversation history.
         history = self.get_history()
 
+        # Exclude any previously stored summary from normal history.
+        summary_contents = set()
+
+        if self.summary:
+            summary_contents = {
+                self.summary,
+                "Summary of earlier conversation:\n" + self.summary
+            }
+
+        history = [
+            message
+            for message in history
+            if not (
+                message.get("role") == "assistant"
+                and message.get("content", "") in summary_contents
+            )
+        ]
+
+        # Count only actual conversation history.
         history_tokens = self.counter.count_messages(
             history
         )
