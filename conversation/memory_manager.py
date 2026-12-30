@@ -178,14 +178,66 @@ class ConversationMemory:
     # GET RECENT MESSAGES
     # --------------------------------------------------
 
-    def get_recent_messages(self, messages=None):
+    def get_recent_turns(self, messages=None):
+        """
+        Group messages into complete conversation turns.
+
+        A turn starts with a user message and includes all
+        following assistant/tool messages until the next user message.
+        """
 
         if messages is None:
             messages = self.get_history()
 
-        recent_count = MAX_RECENT_TURNS * 2
+        turns = []
+        current_turn = []
+        preamble = []
 
-        return messages[-recent_count:]
+        for message in messages:
+
+            if message.get("role") == "user":
+
+                # Finish the previous turn.
+                if current_turn:
+                    turns.append(current_turn)
+
+                # Start a NEW turn.
+                # This reset is important.
+                current_turn = preamble + [message]
+                preamble = []
+
+            elif current_turn:
+
+                # Keep assistant/tool messages in the current turn.
+                current_turn.append(message)
+
+            else:
+
+                # Preserve messages before the first user message.
+                preamble.append(message)
+
+        # Save the final turn.
+        if current_turn:
+            turns.append(current_turn)
+
+        elif preamble:
+            turns.append(preamble)
+
+        # Return only the configured number of recent turns.
+        return turns[-MAX_RECENT_TURNS:]
+
+    def get_recent_messages(self, messages=None):
+        """
+        Return messages belonging to the last N complete turns.
+        """
+
+        recent_turns = self.get_recent_turns(messages)
+
+        return [
+            message
+            for turn in recent_turns
+            for message in turn
+        ]
 
     # --------------------------------------------------
     # REBUILD MESSAGES
@@ -291,23 +343,45 @@ class ConversationMemory:
         recent_messages = []
         used_tokens = 0
 
-        recent_limit = MAX_RECENT_TURNS * 2
+        # Select the last N complete conversation turns.
+        candidate_turns = self.get_recent_turns(history)
 
-        candidate_messages = history[-recent_limit:]
+        selected_turns = []
 
-        for message in reversed(candidate_messages):
+        for turn_messages in reversed(candidate_turns):
 
-            message_tokens = self.counter.count_messages(
-                [message]
+            turn_tokens = self.counter.count_messages(
+                turn_messages
             )
 
-            if used_tokens + message_tokens > remaining_budget:
+            # Never split a conversation turn.
+            if used_tokens + turn_tokens > remaining_budget:
+
+                # Do not silently discard the latest user turn.
+                if not selected_turns:
+
+                    raise ValueError(
+                        "The most recent conversation turn exceeds "
+                        "the available history budget. "
+                        f"Turn tokens: {turn_tokens}, "
+                        f"Available budget: {remaining_budget}. "
+                        "Summarise or shorten the turn before continuing."
+                    )
+
+                # Preserve the newest complete turns already selected.
                 break
 
-            recent_messages.append(message)
-            used_tokens += message_tokens
+            selected_turns.append(turn_messages)
+            used_tokens += turn_tokens
 
-        recent_messages.reverse()
+        selected_turns.reverse()
+
+        # Flatten complete turns into messages.
+        recent_messages = [
+            message
+            for turn in selected_turns
+            for message in turn
+        ]
 
         # Rebuild the conversation.
         self.messages = [
@@ -389,9 +463,37 @@ class ConversationMemory:
 
             return False
 
-        recent_messages = self.get_recent_messages(
-            history
-        )
+        # Keep the newest complete turns only while their combined
+        # token count stays within the summary threshold. This ensures
+        # that older turns become eligible for summarisation as soon as
+        # the full history exceeds SUMMARY_THRESHOLD.
+        #
+        # MAX_RECENT_TURNS remains the upper limit, but it no longer
+        # prevents summarisation when those turns themselves are too large.
+        candidate_turns = self.get_recent_turns(history)
+
+        selected_turns = []
+        retained_tokens = 0
+
+        for turn_messages in reversed(candidate_turns):
+
+            turn_tokens = self.counter.count_messages(
+                turn_messages
+            )
+
+            if retained_tokens + turn_tokens > SUMMARY_THRESHOLD:
+                break
+
+            selected_turns.append(turn_messages)
+            retained_tokens += turn_tokens
+
+        selected_turns.reverse()
+
+        recent_messages = [
+            message
+            for turn_messages in selected_turns
+            for message in turn_messages
+        ]
 
         recent_count = len(recent_messages)
 
@@ -566,7 +668,6 @@ class ConversationMemory:
     # PRESERVE IMPORTANT FACTS
     # --------------------------------------------------
 
-   
     def preserve_important_facts(self):
         """Preserve important facts using exact word/phrase matching."""
 
@@ -588,21 +689,36 @@ class ConversationMemory:
                 + "\n".join(missing_facts)
             )
 
-
     # --------------------------------------------------
     # PREPARE MESSAGES FOR LLM
     # --------------------------------------------------
 
-    def prepare_messages(self):
 
-        history_tokens = self.history_token_count()
+    def prepare_messages(self):
+        """
+        Prepare conversation messages for the LLM.
+
+        The summary is excluded from the history threshold
+        because it is stored separately from normal history.
+        """
+
+        # Count actual conversation history without the stored summary.
+        actual_history = self.split_summary_and_history()
+
+        history_tokens = self.counter.count_messages(
+            actual_history
+        )
+
+        print(
+            f"\nActual conversation history tokens: {history_tokens}",
+            flush=True
+        )
 
         if history_tokens > SUMMARY_THRESHOLD:
 
             self.summarize_old_messages()
 
             if self.summary:
-
                 self.sliding_window()
 
             # Sliding window already rebuilds the messages.

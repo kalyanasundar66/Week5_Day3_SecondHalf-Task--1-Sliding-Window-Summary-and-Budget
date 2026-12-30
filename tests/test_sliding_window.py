@@ -51,7 +51,7 @@ def test_system_prompt_preserved():
     memory.sliding_window()
 
     assert memory.messages[0]["role"] == "system"
-    
+
 def test_sliding_window_does_not_duplicate_summary():
 
     memory = ConversationMemory(FakeLLM())
@@ -88,7 +88,7 @@ def test_sliding_window_does_not_duplicate_summary():
     # Recent conversation should remain available.
     assert memory.messages[-2]["content"] == "What did we discuss?"
     assert memory.messages[-1]["content"] == "We discussed the earlier topic."
-    
+
 def test_sliding_window_rejects_oversized_summary():
 
     memory = ConversationMemory(FakeLLM())
@@ -99,5 +99,37 @@ def test_sliding_window_rejects_oversized_summary():
     with pytest.raises(
         ValueError,
         match="Conversation summary exceeds history budget"
+    ):
+        memory.sliding_window()
+
+def test_sliding_window_rejects_oversized_latest_turn():
+
+    memory = ConversationMemory(FakeLLM())
+
+    # Add an ordinary conversation turn.
+    memory.add_message(
+        "user",
+        "Hello"
+    )
+
+    memory.add_message(
+        "assistant",
+        "Hello! How can I help?"
+    )
+
+    # Add a latest turn that exceeds the history budget.
+    memory.add_message(
+        "user",
+        "Explain this topic in detail. " * (HISTORY_BUDGET + 100)
+    )
+
+    memory.add_message(
+        "assistant",
+        "Here is the explanation."
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="most recent conversation turn exceeds"
     ):
         memory.sliding_window()
