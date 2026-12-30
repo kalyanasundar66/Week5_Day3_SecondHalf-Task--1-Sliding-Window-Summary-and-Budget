@@ -537,20 +537,22 @@ The latest local test execution completed successfully.
 
 ```text
 ==================================================
-20 passed in 1.61s
+21 passed
 ==================================================
 ```
 
-**Result: All 20 automated tests passed successfully.**
+**Result: All 21 automated tests passed successfully.**
 
-### Test Summary
+### Latest Test Summary
+
+The latest local test run collected and passed 21 tests. The additional regression test verifies that `prepare_messages()` applies the sliding window even when the history is below the 2,000-token summarisation threshold.
 
 | Test File | Tests | Result |
 |---|---:|---|
 | `test_budget.py` | 7 | 7 PASSED |
-| `test_sliding_window.py` | 5 | 5 PASSED |
+| `test_sliding_window.py` | 6 | 6 PASSED |
 | `test_summarization.py` | 8 | 8 PASSED |
-| **Total** | **20** | **20 PASSED** |
+| **Total** | **21** | **21 PASSED** |
 
 ### Test Coverage
 
@@ -576,6 +578,7 @@ The automated tests verify:
 18. Exact-word fact verification.
 19. Safe handling of empty summarisation responses.
 20. Exact matching when preserving important facts.
+21. Applying the sliding window when history is below the summarisation threshold.
 
 ## 12. Saving Complete Terminal Output
 
@@ -648,9 +651,9 @@ The recorded 20-turn Ollama conversation demonstrated summary generation and pre
 
 The implementation also includes duplicate-summary prevention, oversized-summary protection, complete-turn handling, multi-word name extraction, exact-word fact verification, and safe handling of unsuccessful summarisation.
 
-The FakeLLM verification passed all five checks, and the latest automated test suite passed all 20 tests.
+The FakeLLM quick verification passed all five checks, and the latest automated test suite passed all 21 tests. The quick verification is a simulated memory-management test and is separate from the recorded live Ollama execution.
 
-**Project Status: Implementation, 20-turn execution, and automated testing completed successfully.**
+**Project Status: Implementation, recorded 20-turn Ollama execution, quick FakeLLM verification, and 21 automated tests completed successfully.**
 
 ---
 

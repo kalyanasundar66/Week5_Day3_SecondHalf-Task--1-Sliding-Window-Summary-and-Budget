@@ -37,13 +37,20 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def add_message(self, role, content):
+        """Append one message and extract facts from user messages."""
+        if not isinstance(role, str) or not role.strip():
+            raise ValueError("Message role must be a non-empty string.")
 
+        if content is None:
+            raise ValueError("Message content cannot be None.")
+
+        normalized_role = role.strip().lower()
         self.messages.append({
-            "role": role,
+            "role": normalized_role,
             "content": str(content)
         })
 
-        if role == "user":
+        if normalized_role == "user":
             self.extract_important_facts(content)
 
     # --------------------------------------------------
@@ -179,13 +186,7 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def get_recent_turns(self, messages=None):
-        """
-        Group messages into complete conversation turns.
-
-        A turn starts with a user message and includes all
-        following assistant/tool messages until the next user message.
-        """
-
+        """Return the last configured number of complete user turns."""
         if messages is None:
             messages = self.get_history()
 
@@ -194,36 +195,27 @@ class ConversationMemory:
         preamble = []
 
         for message in messages:
+            role = message.get("role")
 
-            if message.get("role") == "user":
-
-                # Finish the previous turn.
+            if role == "user":
                 if current_turn:
                     turns.append(current_turn)
-
-                # Start a NEW turn.
-                # This reset is important.
                 current_turn = preamble + [message]
                 preamble = []
-
             elif current_turn:
-
-                # Keep assistant/tool messages in the current turn.
                 current_turn.append(message)
-
             else:
-
-                # Preserve messages before the first user message.
                 preamble.append(message)
 
-        # Save the final turn.
         if current_turn:
             turns.append(current_turn)
-
         elif preamble:
+            # Preserve assistant/tool messages when no user turn exists.
             turns.append(preamble)
 
-        # Return only the configured number of recent turns.
+        if MAX_RECENT_TURNS <= 0:
+            return []
+
         return turns[-MAX_RECENT_TURNS:]
 
     def get_recent_messages(self, messages=None):
@@ -290,117 +282,59 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def sliding_window(self):
+        """Keep the newest complete turns within the history token budget."""
+        history = self.split_summary_and_history()
 
-        # Get conversation history without the system prompt.
-        history = self.get_history()
-
-        # Remove any previously stored summary from normal history.
-        summary_contents = set()
-
-        if self.summary:
-            summary_contents = {
-                self.summary,
-                "Summary of earlier conversation:\n" + self.summary
-            }
-
-        history = [
-            message
-            for message in history
-            if not (
-                message.get("role") == "assistant"
-                and message.get("content", "") in summary_contents
-            )
-        ]
-
-        # Count the current summary separately.
         summary_message = []
-
         if self.summary:
-            summary_message = [
-                {
-                    "role": "assistant",
-                    "content": self.summary
-                }
-            ]
+            summary_message = [{"role": "assistant", "content": self.summary}]
 
-        summary_tokens = self.counter.count_messages(
-            summary_message
-        )
-
-        # Never allow the summary alone to exceed the history budget.
+        summary_tokens = self.counter.count_messages(summary_message)
         if summary_tokens > HISTORY_BUDGET:
-
             raise ValueError(
-                f"Conversation summary exceeds history budget. "
-                f"Summary tokens: {summary_tokens}, "
-                f"History budget: {HISTORY_BUDGET}. "
-                "The summary must be shortened before continuing."
+                "Conversation summary exceeds history budget. "
+                f"Summary tokens: {summary_tokens}; "
+                f"history budget: {HISTORY_BUDGET}. "
+                "Shorten the summary before continuing."
             )
 
         remaining_budget = HISTORY_BUDGET - summary_tokens
-
-        # Select the most recent messages that fit.
-        recent_messages = []
+        candidate_turns = self.get_recent_turns(history)
+        selected_turns = []
         used_tokens = 0
 
-        # Select the last N complete conversation turns.
-        candidate_turns = self.get_recent_turns(history)
-
-        selected_turns = []
-
+        # Add newest turns first, but never split a user turn.
         for turn_messages in reversed(candidate_turns):
+            turn_tokens = self.counter.count_messages(turn_messages)
 
-            turn_tokens = self.counter.count_messages(
-                turn_messages
-            )
-
-            # Never split a conversation turn.
             if used_tokens + turn_tokens > remaining_budget:
-
-                # Do not silently discard the latest user turn.
                 if not selected_turns:
-
                     raise ValueError(
-                        "The most recent conversation turn exceeds "
-                        "the available history budget. "
-                        f"Turn tokens: {turn_tokens}, "
-                        f"Available budget: {remaining_budget}. "
-                        "Summarise or shorten the turn before continuing."
+                        "The most recent conversation turn exceeds the "
+                        "available history budget. "
+                        f"Turn tokens: {turn_tokens}; "
+                        f"available budget: {remaining_budget}. "
+                        "Shorten the latest turn before continuing."
                     )
-
-                # Preserve the newest complete turns already selected.
                 break
 
             selected_turns.append(turn_messages)
             used_tokens += turn_tokens
 
         selected_turns.reverse()
-
-        # Flatten complete turns into messages.
         recent_messages = [
             message
             for turn in selected_turns
             for message in turn
         ]
 
-        # Rebuild the conversation.
-        self.messages = [
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT
-            }
-        ]
-
+        rebuilt = [{"role": "system", "content": SYSTEM_PROMPT}]
         if self.summary:
-            self.messages.append({
-                "role": "assistant",
-                "content": self.summary
-            })
-
-        self.messages.extend(recent_messages)
+            rebuilt.append({"role": "assistant", "content": self.summary})
+        rebuilt.extend(recent_messages)
+        self.messages = rebuilt
 
         total_history_tokens = summary_tokens + used_tokens
-
         print("\nToken-aware sliding window applied.", flush=True)
         print(f"Summary tokens: {summary_tokens}", flush=True)
         print(f"Recent history tokens: {used_tokens}", flush=True)
@@ -591,78 +525,92 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def summarize_in_chunks(self, messages):
-
+        """Summarise messages in budget-checked chunks and cap final size."""
         if not messages:
             return ""
 
         chunk_limit = 1500
 
-        chunks = []
-        current_chunk = []
-        current_tokens = 0
+        def make_chunks(items):
+            chunks = []
+            current_chunk = []
+            current_tokens = 0
 
-        for message in messages:
+            for message in items:
+                message_tokens = self.counter.count_messages([message])
+                if current_chunk and current_tokens + message_tokens > chunk_limit:
+                    chunks.append(current_chunk)
+                    current_chunk = []
+                    current_tokens = 0
 
-            message_tokens = self.counter.count_messages(
-                [message]
-            )
+                current_chunk.append(message)
+                current_tokens += message_tokens
 
-            if (
-                current_chunk
-                and current_tokens + message_tokens > chunk_limit
-            ):
-
+            if current_chunk:
                 chunks.append(current_chunk)
+            return chunks
 
-                current_chunk = []
-                current_tokens = 0
-
-            current_chunk.append(message)
-
-            current_tokens += message_tokens
-
-        if current_chunk:
-            chunks.append(current_chunk)
-
-        summaries = []
-
-        for index, chunk in enumerate(
-            chunks,
-            start=1
-        ):
-
-            print(
-                f"Summarising chunk {index}/{len(chunks)}...",
-                flush=True
-            )
-
-            # Build the exact messages sent to the LLM.
-            summary_messages = self.llm.build_summary_messages(
-                chunk
-            )
-
-            # Check budget before every summarisation call.
+        def summarise_batch(batch, label):
+            summary_messages = self.llm.build_summary_messages(batch)
             self.budget.check_budget(
                 summary_messages,
                 context="",
                 output_tokens=SUMMARY_TARGET_TOKENS
             )
+            result = self.llm.summarize(batch)
+            if not isinstance(result, str) or not result.strip():
+                raise ValueError(f"{label} returned an empty summary.")
+            return result.strip()
 
-            chunk_summary = self.llm.summarize(
-                chunk
-            )
+        try:
+            chunks = make_chunks(messages)
+            summaries = []
 
-            if not chunk_summary or not chunk_summary.strip():
+            for index, chunk in enumerate(chunks, start=1):
                 print(
-                    f"Chunk {index} returned an empty summary. "
-                    "Keeping the existing conversation memory.",
+                    f"Summarising chunk {index}/{len(chunks)}...",
                     flush=True
                 )
-                return ""
+                summaries.append(summarise_batch(chunk, f"Chunk {index}"))
 
-            summaries.append(chunk_summary.strip())
+            combined = "\n\n".join(summaries).strip()
 
-        return "\n\n".join(summaries)
+            # Multiple chunk summaries can exceed the history budget.
+            # Reduce them in additional passes, with a hard stop to avoid
+            # infinite loops if the model repeatedly produces long output.
+            for reduction_pass in range(1, 4):
+                if self.counter.count_text(combined) <= HISTORY_BUDGET:
+                    return combined
+
+                reduction_messages = [{
+                    "role": "user",
+                    "content": (
+                        "Combine and compress the following summaries into "
+                        "one concise, accurate summary. Preserve names, IDs, "
+                        "decisions, dates, and unresolved actions.\n\n"
+                        + combined
+                    )
+                }]
+                print(
+                    f"Reducing combined summary (pass {reduction_pass})...",
+                    flush=True
+                )
+                combined = summarise_batch(
+                    reduction_messages,
+                    f"Summary reduction pass {reduction_pass}"
+                )
+
+            if self.counter.count_text(combined) > HISTORY_BUDGET:
+                raise ValueError(
+                    "Generated summary still exceeds the history budget "
+                    "after three reduction passes."
+                )
+
+            return combined
+
+        except Exception as exc:
+            print(f"Summary generation failed: {exc}", flush=True)
+            return ""
 
     # --------------------------------------------------
     # PRESERVE IMPORTANT FACTS
@@ -695,19 +643,9 @@ class ConversationMemory:
 
 
     def prepare_messages(self):
-        """
-        Prepare conversation messages for the LLM.
-
-        The summary is excluded from the history threshold
-        because it is stored separately from normal history.
-        """
-
-        # Count actual conversation history without the stored summary.
+        """Summarise old turns when needed, then enforce the sliding window."""
         actual_history = self.split_summary_and_history()
-
-        history_tokens = self.counter.count_messages(
-            actual_history
-        )
+        history_tokens = self.counter.count_messages(actual_history)
 
         print(
             f"\nActual conversation history tokens: {history_tokens}",
@@ -715,16 +653,18 @@ class ConversationMemory:
         )
 
         if history_tokens > SUMMARY_THRESHOLD:
+            summary_updated = self.summarize_old_messages()
 
-            self.summarize_old_messages()
+            if not summary_updated:
+                # Do not discard unsummarised conversation content. Leave the
+                # history intact; the budget check in chat() will fail safely
+                # if the request cannot fit.
+                return self.rebuild_messages()
 
-            if self.summary:
-                self.sliding_window()
-
-            # Sliding window already rebuilds the messages.
-            return self.messages
-
-        return self.rebuild_messages()
+        # Apply the window even below the summary threshold so MAX_RECENT_TURNS
+        # is consistently enforced on every LLM request.
+        self.sliding_window()
+        return self.messages
 
     # --------------------------------------------------
     # CHAT
@@ -777,64 +717,39 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def finalize(self):
-
-        print(
-            "\nFinalising conversation memory...",
-            flush=True
-        )
+        """Create a final compact summary without losing history on failure."""
+        print("\nFinalising conversation memory...", flush=True)
 
         history = self.split_summary_and_history()
-
         final_input = []
 
-        # Include previous summary.
         if self.summary:
-
-            final_input.append({
-                "role": "assistant",
-                "content": self.summary
-            })
-
-        # Include remaining conversation.
+            final_input.append({"role": "assistant", "content": self.summary})
         final_input.extend(history)
 
-        # Include verified facts.
         facts = self.get_verified_facts()
-
         if facts:
+            final_input.append({"role": "user", "content": facts})
 
-            final_input.append({
-                "role": "user",
-                "content": facts
-            })
+        final_summary = self.summarize_in_chunks(final_input) if final_input else ""
 
-        if final_input:
-
-            final_summary = self.summarize_in_chunks(
-                final_input
+        if final_summary and final_summary.strip():
+            self.summary = final_summary.strip()
+            self.preserve_important_facts()
+            self.sliding_window()
+        else:
+            print(
+                "Final summary was not updated; original conversation "
+                "history has been preserved.",
+                flush=True
             )
 
-            if final_summary and final_summary.strip():
-
-                self.summary = final_summary.strip()
-
-        # Ensure important facts survive summarisation.
-        self.preserve_important_facts()
-
-        # Apply sliding window.
-        self.sliding_window()
-
-        print(
-            "\nFinal conversation summary prepared.",
-            flush=True
-        )
-
+        print("\nFinal conversation summary prepared.", flush=True)
         print(
             "Final summary token count:",
             self.counter.count_text(self.summary),
             flush=True
         )
-
         return self.summary
 
     # --------------------------------------------------
