@@ -283,3 +283,63 @@ def test_prepare_messages_stops_when_summarization_fails():
 
     with pytest.raises(RuntimeError, match="Conversation summarisation failed"):
         memory.prepare_messages()
+
+
+def test_chat_rolls_back_failed_summarization_and_retry_does_not_duplicate_user_message():
+    """A failed preparation must not store the user message or call the LLM."""
+
+    class RecordingFakeLLM(FakeLLM):
+        def __init__(self):
+            self.chat_calls = 0
+
+        def chat(self, messages, max_tokens=1000):
+            self.chat_calls += 1
+            return "Retry succeeded."
+
+    fake_llm = RecordingFakeLLM()
+    memory = ConversationMemory(fake_llm)
+
+    memory.add_message("user", "Existing conversation context.")
+    original_messages = [
+        message.copy()
+        for message in memory.messages
+    ]
+    original_summary = memory.summary
+    original_facts = memory.important_facts.copy()
+
+    # Force the summary threshold to be exceeded and make summarisation fail.
+    original_count_messages = memory.counter.count_messages
+    memory.counter.count_messages = lambda messages: 2500
+    memory.summarize_old_messages = lambda: False
+
+    with pytest.raises(
+        RuntimeError,
+        match="Conversation summarisation failed"
+    ):
+        memory.chat("Please retry this request.")
+
+    # The failed attempt must restore the complete prior memory state.
+    assert memory.messages == original_messages
+    assert memory.summary == original_summary
+    assert memory.important_facts == original_facts
+
+    # The normal LLM request must not run after failed preparation.
+    assert fake_llm.chat_calls == 0
+
+    # Restore real token counting and retry the same user message.
+    memory.counter.count_messages = original_count_messages
+    answer = memory.chat("Please retry this request.")
+
+    assert answer == "Retry succeeded."
+    assert fake_llm.chat_calls == 1
+
+    # The retried user message must appear exactly once.
+    matching_user_messages = [
+        message
+        for message in memory.messages
+        if (
+            message.get("role") == "user"
+            and message.get("content") == "Please retry this request."
+        )
+    ]
+    assert len(matching_user_messages) == 1

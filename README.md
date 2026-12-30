@@ -549,7 +549,7 @@ The latest local test execution completed successfully.
 
 ```text
 ==================================================
-collected 22 items
+collected 23 items
 
 tests/test_budget.py
 7 passed
@@ -561,7 +561,7 @@ tests/test_summarization.py
 9 passed
 
 ==================================================
-22 passed in 1.50s
+23 passed in 1.78s
 ==================================================
 ```
 
@@ -573,8 +573,8 @@ tests/test_summarization.py
 |---|---:|---|
 | `test_budget.py` | 7 | 7 PASSED |
 | `test_sliding_window.py` | 6 | 6 PASSED |
-| `test_summarization.py` | 9 | 9 PASSED |
-| **Total** | **22** | **22 PASSED** |
+| `test_summarization.py` | 10 | 10 PASSED |
+| **Total** | **23** | **23 PASSED** |
 
 ### Test Coverage
 
@@ -602,30 +602,35 @@ The automated tests verify:
 20. Exact matching when preserving important facts.
 21. Applying the sliding window when history is below the summarisation threshold.
 22. Stopping message preparation when summarisation fails, while preserving the original conversation history.
+23. Rolling back messages, summary and extracted facts after a failed chat attempt.
+24. Preventing duplicate user messages when the same request is retried after summarisation failure.
+25. Ensuring the normal LLM chat method is not called when message preparation fails.
 
-### New Regression Test
+### New Regression Tests
 
-The following test was added to `tests/test_summarization.py`:
+Two regression tests cover safe handling of summarisation failures.
 
-```python
-def test_prepare_messages_stops_when_summarization_fails():
-    """Ensure failed summarisation stops the LLM request."""
+**1. Preparation stops when summarisation fails**
 
-    memory = ConversationMemory(FakeLLM())
+`test_prepare_messages_stops_when_summarization_fails` verifies that the application raises a `RuntimeError` rather than proceeding with an LLM request when the conversation exceeds the summarisation threshold and summarisation fails.
 
-    memory.summarize_old_messages = lambda: False
+**2. Chat rollback and retry safety**
 
-    memory.split_summary_and_history = lambda: [
-        {"role": "user", "content": "My name is Arun"}
-    ]
+`test_chat_rolls_back_failed_summarization_and_retry_does_not_duplicate_user_message` verifies that:
 
-    memory.counter.count_messages = lambda messages: 2500
+- The original messages are restored after failed summarisation.
+- The previous summary and extracted facts are restored.
+- The normal LLM chat method is not called after preparation fails.
+- Retrying the same user message does not add a duplicate.
+- The retry succeeds once summarisation preparation can proceed.
 
-    with pytest.raises(RuntimeError, match="Conversation summarisation failed"):
-        memory.prepare_messages()
+Latest test execution:
+
+```text
+tests/test_summarization.py::test_chat_rolls_back_failed_summarization_and_retry_does_not_duplicate_user_message PASSED
+
+10 passed in 1.83s
 ```
-
-This test verifies that when conversation history exceeds the summarisation threshold and summarisation fails, the application raises a `RuntimeError` instead of continuing with the LLM request.
 
 ### Individual Test Execution
 
@@ -647,10 +652,10 @@ Run summarisation tests:
 python -m pytest tests/test_summarization.py -v
 ```
 
-Run only the new summarisation-failure regression test:
+Run the retry-safety regression test:
 
 ```powershell
-python -m pytest tests/test_summarization.py::test_prepare_messages_stops_when_summarization_fails -v
+python -m pytest tests/test_summarization.py::test_chat_rolls_back_failed_summarization_and_retry_does_not_duplicate_user_message -v
 ```
 
 ## 12. Saving Complete Terminal Output
@@ -696,7 +701,7 @@ This captures both standard output and error output.
 - Safe handling of empty summarisation responses.
 - Safe handling of summarisation failures.
 - Preservation of original history when summarisation fails.
-- Prevention of LLM calls after unsuccessful message preparation.
+- Prevention of LLM calls after unsuccessful message preparation.\n- Transactional rollback of conversation state after failed chat attempts.\n- Retry safety without duplicate user messages.
 - Final conversation memory generation.
 - Fast FakeLLM verification without API calls.
 - Automated testing with pytest.
@@ -719,7 +724,7 @@ Through this project, the following concepts were implemented and demonstrated:
 11. Testing memory-management functionality using pytest.
 12. Verifying a 20-turn conversation using a real local LLM.
 13. Handling summarisation failures without silently discarding conversation history.
-14. Preventing unsafe LLM requests when message preparation fails.
+14. Preventing unsafe LLM requests when message preparation fails.\n15. Restoring conversation state safely after failed chat attempts.\n16. Preventing duplicate user messages during retries.
 
 ## 15. Conclusion
 
@@ -731,7 +736,7 @@ The implementation also includes duplicate-summary prevention, oversized-summary
 
 The FakeLLM quick verification passed all five checks.
 
-The latest automated test suite passed all 22 tests, including the additional regression test for summarisation failure.
+The latest automated test suite passed all 23 tests, including the retry-safety regression test for failed summarisation.
 
 **Project Status: Implementation, recorded 20-turn Ollama execution, quick FakeLLM verification, and 22 automated tests completed successfully.**
 

@@ -1,4 +1,5 @@
 import re
+from copy import deepcopy
 
 from conversation.config import (
     SYSTEM_PROMPT,
@@ -105,8 +106,8 @@ class ConversationMemory:
 
         # Extract order ID.
         order_patterns = [
-            r"\border\s*(?:id|number)\s*(?:is|:)?\s*#?(\d+)",
-            r"\border\s*#\s*(\d+)"
+            r"\border\s*(?:id|number)\s*(?:is|:)?\s*#?([A-Za-z0-9-]+)",
+            r"\border\s*#\s*([A-Za-z0-9-]+)"
         ]
 
         for pattern in order_patterns:
@@ -662,7 +663,22 @@ class ConversationMemory:
                 )
 
         # Apply the sliding window before every LLM request.
+        tokens_before_window = self.counter.count_messages(
+            self.split_summary_and_history()
+        )
         self.sliding_window()
+        tokens_after_window = self.counter.count_messages(
+            self.split_summary_and_history()
+        )
+
+        print(
+            f"History tokens before sliding window: {tokens_before_window}",
+            flush=True
+        )
+        print(
+            f"History tokens after sliding window: {tokens_after_window}",
+            flush=True
+        )
 
         return self.messages
 
@@ -671,46 +687,57 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def chat(self, user_message):
+        """
+        Add a user message, prepare a budget-safe prompt, and call the LLM.
 
-        # Store user message.
-        self.add_message(
-            "user",
-            user_message
-        )
+        The operation is transactional: if preparation, budget validation, or
+        the LLM call fails, restore the previous memory state. This prevents
+        duplicate user messages and partial summaries when the caller retries.
+        """
+        if user_message is None or not str(user_message).strip():
+            raise ValueError("User message cannot be empty.")
 
-        # Prepare system prompt, summary and history.
-        messages = self.prepare_messages()
+        # Snapshot all mutable memory state before making changes.
+        previous_messages = deepcopy(self.messages)
+        previous_summary = self.summary
+        previous_facts = self.important_facts.copy()
 
-        # Check budget before every normal LLM call.
-        budget_info = self.budget.check_budget(
-            messages,
-            context="",
-            output_tokens=OUTPUT_BUDGET
-        )
+        try:
+            self.add_message("user", str(user_message))
 
-        print(
-            "\nToken Budget:",
-            flush=True
-        )
+            # Prepare system prompt, summary and recent history.
+            messages = self.prepare_messages()
 
-        print(
-            budget_info,
-            flush=True
-        )
+            # Check every budget before making the normal LLM request.
+            budget_info = self.budget.check_budget(
+                messages,
+                context="",
+                output_tokens=OUTPUT_BUDGET
+            )
 
-        # Generate response.
-        answer = self.llm.chat(
-            messages,
-            max_tokens=OUTPUT_BUDGET
-        )
+            print("\nToken Budget:", flush=True)
+            print(budget_info, flush=True)
 
-        # Store assistant response.
-        self.add_message(
-            "assistant",
-            answer
-        )
+            # Generate response only after all preparation and budget checks.
+            answer = self.llm.chat(
+                messages,
+                max_tokens=OUTPUT_BUDGET
+            )
 
-        return answer
+            if answer is None or not str(answer).strip():
+                raise ValueError("The LLM returned an empty response.")
+
+            answer = str(answer)
+            self.add_message("assistant", answer)
+            return answer
+
+        except Exception:
+            # Restore the complete pre-call state. A retry will not duplicate
+            # the user message or retain a partially updated summary/fact set.
+            self.messages = previous_messages
+            self.summary = previous_summary
+            self.important_facts = previous_facts
+            raise
 
     # --------------------------------------------------
     # FINALISE CONVERSATION MEMORY
