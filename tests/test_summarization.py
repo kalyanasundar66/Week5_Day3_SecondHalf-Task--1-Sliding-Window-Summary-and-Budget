@@ -257,3 +257,14 @@ def test_empty_summary_does_not_erase_conversation():
     # Important facts should still be available.
     assert memory.important_facts["name"] == "Kalyana Sundar"
     assert memory.important_facts["order_id"] == "1001"
+    
+def test_preserve_important_facts_uses_exact_matching():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.important_facts["name"] = "Arun"
+    memory.summary = "The user's name is Varun."
+
+    memory.preserve_important_facts()
+
+    assert "User name: Arun" in memory.summary

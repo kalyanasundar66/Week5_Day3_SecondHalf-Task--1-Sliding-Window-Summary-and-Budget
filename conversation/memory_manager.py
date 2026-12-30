@@ -174,9 +174,9 @@ class ConversationMemory:
 
         return history
 
-        # --------------------------------------------------
-        # GET RECENT MESSAGES
-        # --------------------------------------------------
+    # --------------------------------------------------
+    # GET RECENT MESSAGES
+    # --------------------------------------------------
 
     def get_recent_messages(self, messages=None):
 
@@ -550,11 +550,15 @@ class ConversationMemory:
                 chunk
             )
 
-            if chunk_summary and chunk_summary.strip():
-
-                summaries.append(
-                    chunk_summary.strip()
+            if not chunk_summary or not chunk_summary.strip():
+                print(
+                    f"Chunk {index} returned an empty summary. "
+                    "Keeping the existing conversation memory.",
+                    flush=True
                 )
+                return ""
+
+            summaries.append(chunk_summary.strip())
 
         return "\n\n".join(summaries)
 
@@ -562,39 +566,28 @@ class ConversationMemory:
     # PRESERVE IMPORTANT FACTS
     # --------------------------------------------------
 
+   
     def preserve_important_facts(self):
+        """Preserve important facts using exact word/phrase matching."""
 
         name = self.important_facts.get("name")
         order_id = self.important_facts.get("order_id")
 
-        current_summary = self.summary.lower()
-
         missing_facts = []
 
-        if (
-            name
-            and name.lower() not in current_summary
-        ):
+        if name and not self.verify_important_fact(name):
+            missing_facts.append(f"User name: {name}")
 
-            missing_facts.append(
-                f"User name: {name}"
-            )
-
-        if (
-            order_id
-            and order_id not in current_summary
-        ):
-
-            missing_facts.append(
-                f"Order ID: {order_id}"
-            )
+        if order_id and not self.verify_important_fact(order_id):
+            missing_facts.append(f"Order ID: {order_id}")
 
         if missing_facts:
-
-            self.summary += (
-                "\n\nVerified user facts:\n"
+            self.summary = (
+                self.summary.rstrip()
+                + "\n\nVerified user facts:\n"
                 + "\n".join(missing_facts)
             )
+
 
     # --------------------------------------------------
     # PREPARE MESSAGES FOR LLM
