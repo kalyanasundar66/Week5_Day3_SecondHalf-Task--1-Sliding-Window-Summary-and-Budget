@@ -272,7 +272,9 @@ When message preparation requires summarisation and summarisation fails:
 3. Message preparation raises a `RuntimeError`.
 4. The normal LLM chat request is not made.
 
-The `chat()` method also uses transactional rollback. If preparation, budget validation, or the LLM request fails, it restores the previous messages, summary, and important facts. This prevents partial state changes and duplicate user messages when the caller retries.
+The `chat()` method uses transactional rollback. If preparation, budget validation, or the LLM request fails, it restores the previous messages, summary, and important facts. This prevents partial state changes and duplicate user messages when the caller retries.
+
+The `finalize()` method also uses transactional rollback. If the generated final summary fails validation or sliding-window processing raises an exception, it restores the previous messages, summary, and important facts rather than leaving partially updated memory.
 
 ## 8. Running the Application
 
@@ -388,12 +390,12 @@ python -m pytest -v
 
 ### Latest verified test result
 
-The latest test output supplied for this project reports:
+The latest complete test output supplied for this project reports:
 
 ```text
-collected 24 items
+collected 26 items
 
-24 passed in 1.55s
+26 passed in 2.65s
 ```
 
 <details>
@@ -403,8 +405,8 @@ collected 24 items
 |---|---:|
 | `tests/test_budget.py` | 7 |
 | `tests/test_sliding_window.py` | 6 |
-| `tests/test_summarization.py` | 11 |
-| **Total** | **24** |
+| `tests/test_summarization.py` | 13 |
+| **Total** | **26** |
 
 </details>
 
@@ -429,10 +431,12 @@ The test suite covers:
 - Rollback of messages, summary, and extracted facts after a failed chat attempt.
 - Retry behaviour without duplicate user messages.
 - Preservation of an oversized latest turn during summarisation.
+- Preparation continues when a single latest turn exceeds the summary threshold but remains within the history budget.
+- Finalisation rolls back messages, summary, and important facts if sliding-window processing fails.
 
-### New regression test
+### Regression tests
 
-`test_oversized_latest_turn_is_preserved_during_summarization` verifies the specific edge case fixed in `memory_manager.py`:
+`test_oversized_latest_turn_is_preserved_during_summarization` verifies the latest-turn preservation edge case fixed in `memory_manager.py`:
 
 - The latest user turn exceeds the 2,000-token summary threshold.
 - The latest turn still fits within the 3,000-token history budget.
@@ -440,18 +444,16 @@ The test suite covers:
 - The latest user message remains in active history.
 - The latest user message is not absorbed into the summary or lost.
 
-The individual summarisation test module was verified with:
+`test_prepare_messages_continues_when_latest_turn_exceeds_threshold` verifies that a single latest turn above the 2,000-token summary threshold but within the 3,000-token history budget does not cause a false summarisation failure when there are no older turns to summarise.
+
+`test_finalize_rolls_back_state_when_sliding_window_fails` verifies that if finalisation fails during sliding-window processing, the previous messages, summary, and important facts are restored.
+
+The updated summarisation test module was verified with 13 passing tests. The complete suite was subsequently verified with:
 
 ```text
-collected 11 items
+collected 26 items
 
-11 passed in 1.44s
-```
-
-The complete suite was subsequently verified with:
-
-```text
-24 passed in 1.55s
+26 passed in 2.65s
 ```
 
 ### Run individual test modules
@@ -521,6 +523,7 @@ This captures standard output and error output in the same file.
 - Empty and failed summarisation handling.
 - Original-state preservation after failed summarisation.
 - Transactional rollback after failed chat attempts.
+- Transactional rollback after failed finalisation.
 - Retry safety without duplicate user messages.
 - Final conversation summary generation.
 - FakeLLM-based quick verification.
@@ -541,7 +544,7 @@ This project demonstrates practical implementation of:
 8. Duplicate-summary prevention.
 9. Oversized input and summary handling.
 10. Failure-safe conversation state management.
-11. Transactional rollback and retry safety.
+11. Transactional rollback and retry safety for chat and finalisation.
 12. Integration with an OpenAI-compatible local LLM API.
 13. Automated testing and regression testing with pytest.
 14. Verification of memory behaviour across a 20-turn conversation.
@@ -552,9 +555,9 @@ This project implements a conversation-memory system that combines sliding-windo
 
 The implementation retains recent complete turns, protects the latest user request from being silently summarised away, and rejects requests that cannot fit within the configured history budget. It also handles summarisation failures without silently discarding the original conversation state.
 
-The recorded 20-turn Ollama execution and FakeLLM quick verification demonstrate the intended memory-management workflow. The latest complete automated test run supplied for this project passed all **24 tests**, including the new oversized latest-turn summarisation regression test.
+The recorded 20-turn Ollama execution and FakeLLM quick verification demonstrate the intended memory-management workflow. The latest complete automated test run supplied for this project passed all **26 tests**, including regression tests for a latest turn that exceeds the summary threshold without exceeding the history budget, and rollback when finalisation fails.
 
-**Project status:** Implementation and regression tests verified; 24 automated tests passed.
+**Project status:** Implementation and regression tests verified; 26 automated tests passed.
 
 ---
 

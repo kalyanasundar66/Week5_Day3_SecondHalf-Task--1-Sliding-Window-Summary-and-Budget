@@ -395,3 +395,72 @@ def test_oversized_latest_turn_is_preserved_during_summarization():
     ]
     assert len(latest_user_messages) == 1
 
+def test_prepare_messages_continues_when_latest_turn_exceeds_threshold():
+    """A single oversized-but-valid latest turn needs no summarisation."""
+    from conversation.config import HISTORY_BUDGET, SUMMARY_THRESHOLD
+
+    memory = ConversationMemory(FakeLLM())
+
+    # Increase the message gradually to avoid exceeding HISTORY_BUDGET.
+    content = ""
+
+    while memory.counter.count_messages([
+        {"role": "user", "content": content}
+    ]) <= SUMMARY_THRESHOLD:
+        content += " memory"
+
+    latest_tokens = memory.counter.count_messages([
+        {"role": "user", "content": content}
+    ])
+
+    assert SUMMARY_THRESHOLD < latest_tokens <= HISTORY_BUDGET
+
+    memory.add_message("user", content)
+
+    prepared = memory.prepare_messages()
+
+    # The latest user request must remain in active history.
+    assert prepared[-1]["role"] == "user"
+    assert prepared[-1]["content"] == content
+
+    # No summary should be generated because there are no older turns.
+    assert memory.summary == ""
+
+
+def test_finalize_rolls_back_state_when_sliding_window_fails():
+    """Failed finalisation must restore all previous memory state."""
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summary = "Previous summary: User name is Arun."
+    memory.important_facts = {
+        "name": "Arun",
+        "order_id": "1001",
+    }
+
+    memory.add_message("user", "What is the status of my order?")
+    memory.add_message("assistant", "I can help check your order.")
+
+    original_messages = [
+        message.copy()
+        for message in memory.messages
+    ]
+    original_summary = memory.summary
+    original_facts = memory.important_facts.copy()
+
+    # Force sliding_window() to fail after the new summary is generated.
+    def failing_sliding_window():
+        raise ValueError("Simulated sliding-window failure")
+
+    memory.sliding_window = failing_sliding_window
+
+    with pytest.raises(
+        ValueError,
+        match="Simulated sliding-window failure"
+    ):
+        memory.finalize()
+
+    # Verify complete rollback.
+    assert memory.messages == original_messages
+    assert memory.summary == original_summary
+    assert memory.important_facts == original_facts

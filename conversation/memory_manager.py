@@ -416,12 +416,15 @@ class ConversationMemory:
         old_messages = history[:-recent_count] if recent_count else history
 
         if not old_messages:
+            # Nothing needs summarising. This is a successful no-op, not a
+            # summarisation failure: the latest turn remains in active history
+            # and sliding_window() will still enforce HISTORY_BUDGET.
             print(
                 "No older messages available for summarisation; "
                 "the latest turn remains in active history.",
                 flush=True,
             )
-            return False
+            return True
 
         print("\\nSummarising older conversation...", flush=True)
 
@@ -726,9 +729,34 @@ class ConversationMemory:
         final_summary = self.summarize_in_chunks(final_input) if final_input else ""
 
         if final_summary and final_summary.strip():
-            self.summary = final_summary.strip()
-            self.preserve_important_facts()
-            self.sliding_window()
+            # Finalisation is transactional. If summary validation or the
+            # sliding window fails, restore every mutable memory field.
+            previous_messages = deepcopy(self.messages)
+            previous_summary = self.summary
+            previous_facts = self.important_facts.copy()
+
+            try:
+                self.summary = final_summary.strip()
+                self.preserve_important_facts()
+
+                summary_tokens = self.counter.count_messages([{
+                    "role": "assistant",
+                    "content": self.summary,
+                }])
+                if summary_tokens > HISTORY_BUDGET:
+                    raise ValueError(
+                        "Final summary exceeds the history budget. "
+                        f"Summary tokens: {summary_tokens}; "
+                        f"history budget: {HISTORY_BUDGET}."
+                    )
+
+                self.sliding_window()
+
+            except Exception:
+                self.messages = previous_messages
+                self.summary = previous_summary
+                self.important_facts = previous_facts
+                raise
         else:
             print(
                 "Final summary was not updated; original conversation "
