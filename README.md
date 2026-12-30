@@ -8,43 +8,40 @@ This project demonstrates how an AI application can maintain important conversat
 
 ---
 
-## Project Overview
+## 1. Project Overview
 
 Large Language Models (LLMs) have limited context windows. As conversations become longer, sending the entire conversation history with every request increases token consumption and may exceed the model's context limit.
 
 This project addresses that challenge through three main techniques:
 
 1. **Sliding Window:** Preserves the system prompt, conversation summary, and most recent conversation messages.
-2. **Conversation Summarisation:** Summarises older conversation messages when the history exceeds 2,000 tokens.
-3. **Token Budget Management:** Checks token usage before every LLM request to ensure the request stays within configured limits.
+2. **Conversation Summarisation:** Summarises older conversation messages when history exceeds 2,000 tokens.
+3. **Token Budget Management:** Checks token usage before LLM requests to ensure configured limits are respected.
 
-The application supports a 20-turn conversation and verifies that important information from the beginning of the conversation survives summarisation.
+The application runs a 20-turn conversation and verifies that important information from the beginning of the conversation survives summarisation.
 
----
-
-## Assignment Requirements
+## 2. Assignment Requirements
 
 The project implements the following requirements:
 
 - Implement a sliding window that always preserves the system prompt.
 - Retain the most recent conversation turns.
-- Summarise older conversation messages when history exceeds 2,000 tokens.
+- Summarise older messages when history exceeds 2,000 tokens.
 - Configure token budgets:
-  - System prompt: 500 tokens
-  - Conversation history: 3,000 tokens
-  - Context: 2,000 tokens
-  - Output: 1,000 tokens
+  - System prompt: 500 tokens.
+  - Conversation history: 3,000 tokens.
+  - Context: 2,000 tokens.
+  - Output: 1,000 tokens.
 - Check token usage before every LLM call.
 - Run a 20-turn conversation.
 - Display token counts before and after trimming.
-- Verify that an important early conversation fact survives summarisation.
-- Preserve important facts such as user names and order IDs.
+- Verify that important early conversation facts survive summarisation.
+- Preserve user names and order IDs.
 - Prevent duplicate summaries.
+- Handle oversized summaries safely.
 - Test sliding-window, summarisation, and budget-management functionality.
 
----
-
-## Project Structure
+## 3. Project Structure
 
 ```text
 Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget/
@@ -75,22 +72,20 @@ Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget/
 
 | File | Responsibility |
 |---|---|
-| `config.py` | Stores LLM settings and token-budget configuration. |
-| `token_counter.py` | Counts tokens in messages and conversation history. |
-| `budget_manager.py` | Validates token consumption against configured limits. |
-| `llm_client.py` | Connects to the LLM and generates responses and summaries. |
-| `memory_manager.py` | Implements conversation memory, sliding window, and summarisation. |
-| `main.py` | Runs the 20-turn conversation and verifies important facts. |
-| `quick_verify.py` | Performs fast memory verification using FakeLLM without API calls. |
-| `test_sliding_window.py` | Tests sliding-window behaviour and system prompt preservation. |
-| `test_summarization.py` | Tests summary handling, fact preservation, and duplicate-summary prevention. |
-| `test_budget.py` | Tests token-budget validation. |
-| `.env.example` | Provides example environment configuration. |
-| `.gitignore` | Excludes environment files and generated files from Git. |
+| `config.py` | LLM settings and token-budget configuration |
+| `token_counter.py` | Token counting for messages and history |
+| `budget_manager.py` | Token-budget validation |
+| `llm_client.py` | LLM connection and response generation |
+| `memory_manager.py` | Conversation memory, sliding window and summarisation |
+| `main.py` | Runs the 20-turn conversation |
+| `quick_verify.py` | Tests memory functionality using FakeLLM |
+| `test_sliding_window.py` | Tests sliding-window behaviour |
+| `test_summarization.py` | Tests summarisation and important-fact preservation |
+| `test_budget.py` | Tests token-budget validation |
+| `.env.example` | Example environment configuration |
+| `.gitignore` | Excludes environment and generated files from Git |
 
----
-
-## Technologies Used
+## 4. Technologies Used
 
 | Technology | Purpose |
 |---|---|
@@ -102,11 +97,9 @@ Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget/
 | pytest | Automated testing |
 | python-dotenv | Environment variable management |
 
----
+## 5. Installation and Setup
 
-## Installation and Setup
-
-### 1. Clone the Repository
+### Step 1: Clone the Repository
 
 ```powershell
 git clone https://github.com/kalyanasundar66/Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget.git
@@ -118,19 +111,19 @@ Navigate to the project directory:
 cd Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget
 ```
 
-### 2. Create a Virtual Environment
+### Step 2: Create a Virtual Environment
 
 ```powershell
 python -m venv .venv
 ```
 
-Activate the virtual environment:
+Activate the environment:
 
 ```powershell
 .venv\Scripts\Activate.ps1
 ```
 
-### 3. Install Dependencies
+### Step 3: Install Dependencies
 
 Upgrade pip:
 
@@ -138,15 +131,15 @@ Upgrade pip:
 python -m pip install --upgrade pip
 ```
 
-Install the project dependencies:
+Install dependencies:
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-### 4. Configure Environment Variables
+### Step 4: Configure Environment Variables
 
-Create a local `.env` file in the project root using `.env.example` as a reference.
+Create a local `.env` file using `.env.example` as a reference.
 
 Example configuration:
 
@@ -160,21 +153,22 @@ GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-**Note:** Ollama was used for the local execution. A Groq API key is required only when switching to the Groq provider.
+**Important:**
+- Ollama was used for the recorded local execution.
+- A Groq API key is required only when using the Groq provider.
+- Never commit your actual `.env` file or API keys to GitHub.
 
-Never commit your actual `.env` file or API keys to GitHub.
-
-### 5. Install and Configure Ollama
+### Step 5: Install and Configure Ollama
 
 Install Ollama if it is not already installed.
 
-Download the required model:
+Download the model:
 
 ```powershell
 ollama pull qwen2.5:1.5b
 ```
 
-Check the installed models:
+Check installed models:
 
 ```powershell
 ollama list
@@ -188,9 +182,7 @@ ollama serve
 
 If Ollama is already running in the background, there is no need to start another server.
 
----
-
-## Token Budget Configuration
+## 6. Token Budget Configuration
 
 The token budgets are defined in `conversation/config.py`.
 
@@ -213,29 +205,27 @@ SUMMARY_TARGET_TOKENS = 1000
 ### Configuration Explanation
 
 - `SUMMARY_THRESHOLD`: Triggers summarisation when conversation history exceeds 2,000 tokens.
-- `MAX_RECENT_TURNS`: Sets the maximum number of recent user-assistant turns to retain, subject to the history token budget.
-- `SUMMARY_TARGET_TOKENS`: Configures the requested output-token limit for summary generation.
+- `MAX_RECENT_TURNS`: Retains up to five recent user-assistant turns, subject to the token budget.
+- `SUMMARY_TARGET_TOKENS`: Sets the requested output-token limit for summary generation.
 
----
+**Token counting note:** The project uses `tiktoken` to estimate token consumption. Its estimates may differ from the native Qwen tokenizer. Therefore, displayed counts should not be treated as exact Ollama token usage.
 
-## Implementation
+## 7. Implementation
 
-### 1. Token Counting
+### 7.1 Token Counting
 
-The `TokenCounter` class uses the `tiktoken` library to estimate token consumption.
+The `TokenCounter` class uses `tiktoken` to estimate token consumption.
 
-Main responsibilities:
+Responsibilities:
 
 - Count tokens in text.
 - Count tokens in individual messages.
 - Calculate total conversation token usage.
 - Monitor token consumption before LLM requests.
 
-The token counter helps identify when conversation history needs to be summarised or trimmed.
+Token counting helps identify when conversation history needs summarisation or trimming.
 
-**Implementation note:** `tiktoken` is used for token estimation. Its token counts may differ from the native tokenizer used by Qwen 2.5. Therefore, displayed values should be treated as estimates rather than exact Ollama token usage.
-
-### 2. Sliding Window
+### 7.2 Sliding Window
 
 The sliding-window implementation reduces the amount of conversation history sent to the LLM.
 
@@ -247,9 +237,9 @@ It preserves:
 
 The implementation uses both a recent-message limit and token-aware trimming.
 
-Older conversation messages are removed from the active history after their relevant information has been incorporated into the summary.
+Older messages are removed from active history after their relevant information has been incorporated into the summary.
 
-### 3. Conversation Summarisation
+### 7.3 Conversation Summarisation
 
 When conversation history exceeds the configured 2,000-token threshold, the application attempts to summarise older conversation messages.
 
@@ -257,14 +247,16 @@ The process:
 
 1. Identifies older conversation messages.
 2. Divides messages into chunks when necessary.
-3. Sends the chunks to the LLM for summarisation.
-4. Updates the conversation summary.
-5. Retains recent conversation messages.
-6. Preserves important information such as names and order IDs where possible.
+3. Builds summarisation prompts.
+4. Checks the token budget before each summarisation call.
+5. Sends chunks to the LLM for summarisation.
+6. Updates the conversation summary.
+7. Retains recent conversation messages.
+8. Preserves important information such as names and order IDs.
 
-Chunk-based summarisation helps process longer conversation histories without sending all older messages in one summarisation request.
+Chunk-based summarisation helps process longer conversation histories without sending all older messages in one request.
 
-### 4. Duplicate Summary Prevention
+### 7.4 Duplicate Summary Prevention
 
 The memory manager prevents previously generated summaries from being repeatedly added to normal conversation history.
 
@@ -275,26 +267,27 @@ It:
 - Prevents the previous summary from being included twice during finalisation.
 - Keeps the system prompt and recent conversation messages intact.
 
-A dedicated regression test verifies that the existing summary is passed to the final summarisation process only once.
+Regression tests verify that the existing summary appears only once.
 
-### 5. Important Fact Preservation
+### 7.5 Important Fact Extraction and Preservation
 
 The application extracts important information from user messages.
 
-Currently, it supports:
+Currently supported:
 
 - User names from explicit statements such as `My name is Arun`.
+- Multi-word names such as `My name is Kalyana Sundar`.
 - Order IDs from statements such as `My order ID is 1001`.
 
-The extracted facts are included during summarisation and checked after summary generation.
+Extracted facts are included during summarisation and checked after summary generation.
 
 If an important fact is missing from the generated summary, the memory manager adds the verified fact back into the summary.
 
-### 6. Token Budget Management
+Fact verification uses word-boundary matching to avoid false positives caused by partial-word matches.
 
-The budget manager checks token consumption before an LLM request.
+### 7.6 Token Budget Management
 
-It validates:
+The budget manager validates:
 
 - System prompt budget.
 - Conversation history budget.
@@ -302,23 +295,33 @@ It validates:
 - Output budget.
 - Total token budget.
 
-If a configured budget is exceeded, the application raises a `BudgetExceededError` rather than proceeding with an over-budget call.
+Budget checks are performed before normal chat and summarisation calls.
 
-The sliding window and summarisation mechanisms help prepare the conversation before the next LLM request.
+If a configured budget is exceeded, the application raises a `BudgetExceededError` rather than proceeding with an over-budget request.
 
-**Important:** History can temporarily grow after an assistant response is appended. The application trims and checks the messages again before the next LLM request.
+### 7.7 Oversized Summary Protection
 
----
+The sliding-window implementation checks whether the summary itself exceeds the history budget.
 
-## Running the Application
+If it does, the application raises a clear `ValueError` instead of silently proceeding with an oversized summary.
 
-Execute the main application:
+This avoids arbitrary truncation that could remove important facts.
+
+### 7.8 Summarisation Failure Handling
+
+If the LLM returns an empty summary, the existing conversation and summary are preserved.
+
+A regression test verifies that an unsuccessful summarisation attempt does not erase stored messages or important facts.
+
+## 8. Running the Application
+
+Run the main application:
 
 ```powershell
 python main.py
 ```
 
-The application runs a 20-turn conversation covering the following topics:
+The application executes a 20-turn conversation covering:
 
 1. User identification and order ID.
 2. Python programming.
@@ -341,9 +344,9 @@ The application runs a 20-turn conversation covering the following topics:
 19. Sliding-window memory.
 20. Final conversation summary and memory verification.
 
----
+The application displays token usage, summary availability, sliding-window results, and important-fact verification throughout execution.
 
-## Real Ollama Execution Results
+## 9. Real Ollama Execution Results
 
 ### Environment
 
@@ -355,14 +358,16 @@ The application runs a 20-turn conversation covering the following topics:
 | Model | qwen2.5:1.5b |
 | Conversation Turns | 20 |
 
-### Sliding Window and Summarisation
+### Summarisation and Sliding Window
 
-During the recorded execution, the application detected that conversation history exceeded the configured summarisation threshold.
+During the recorded execution, conversation history exceeded the 2,000-token summarisation threshold.
 
-Example execution output:
+At Turn 20:
 
 ```text
-History tokens before summarisation: 3170
+History before trimming: 2335 tokens
+
+History tokens before summarisation: 2254
 Summary threshold: 2000
 
 Summarising older conversation...
@@ -370,20 +375,18 @@ Summarising chunk 1/1...
 Summary updated successfully.
 
 Token-aware sliding window applied.
-Summary tokens: 91
-Recent history tokens: 2432
-Total history tokens: 2523
+Summary tokens: 96
+Recent history tokens: 1980
+Total history tokens: 2076
 History budget: 3000
 Recent messages retained: 10
 ```
 
-The number of retained messages varies according to the available token budget.
-
 ### Final Memory Verification
 
-The recorded 20-turn execution successfully generated a final conversation summary.
+The 20-turn conversation completed successfully.
 
-Important information preserved:
+Important facts preserved:
 
 ```text
 User name: Arun
@@ -395,19 +398,19 @@ Final execution metrics:
 | Metric | Recorded Result |
 |---|---:|
 | Total conversation turns | 20 |
-| Final summary token count | 207 |
-| Final history token count | 2,146 |
+| Final summary token count | 326 |
+| Final history token count | 2,059 |
 | Configured history budget | 3,000 |
-| Remaining history budget | 854 |
-| Recent history messages | 11 |
+| Remaining history budget | 941 |
+| Recent messages retained by sliding window | 10 |
 | User name verification | PASS |
 | Order ID verification | PASS |
 
-**Result:** The recorded 20-turn conversation completed successfully, and both important facts from the beginning of the conversation survived summarisation.
+**Result:** The recorded 20-turn Ollama conversation completed successfully. Important information from the beginning of the conversation survived summarisation.
 
----
+Note: Token counts are estimates from the configured token counter. The final history display includes the stored summary in addition to the recent conversation messages.
 
-## Quick Verification Using FakeLLM
+## 10. Quick Verification Using FakeLLM
 
 The project includes `quick_verify.py` to test conversation-memory functionality without connecting to Ollama or an external LLM API.
 
@@ -417,7 +420,7 @@ Run:
 python quick_verify.py
 ```
 
-This script uses a simulated LLM response to verify:
+This script verifies:
 
 - Summarisation threshold detection.
 - Summary generation and storage.
@@ -426,12 +429,11 @@ This script uses a simulated LLM response to verify:
 - Important fact preservation.
 - History token-budget compliance.
 
-### Quick Verification Results
-
-Actual execution output:
+### Actual Quick Verification Results
 
 ```text
 1. TOKEN COUNT BEFORE SUMMARISATION
+
 History tokens: 2092
 Summary threshold: 2000
 
@@ -440,6 +442,7 @@ Summary threshold: 2000
 Summarising older conversation...
 Summarising chunk 1/2...
 Summarising chunk 2/2...
+
 Summary updated successfully.
 Summary token count: 39
 Summarisation successful: True
@@ -447,6 +450,7 @@ Summarisation successful: True
 3. SLIDING WINDOW
 
 Token-aware sliding window applied.
+
 Summary tokens: 44
 Recent history tokens: 605
 Total history tokens: 649
@@ -455,6 +459,7 @@ Recent messages retained: 10
 
 System prompt preserved: True
 History tokens after trimming: 649
+History budget: 3000
 
 4. IMPORTANT FACT VERIFICATION
 
@@ -492,11 +497,9 @@ VERIFICATION COMPLETED
 | Passed | 5 |
 | Failed | 0 |
 
-**Note:** This is simulated verification using FakeLLM. It validates the memory-management logic but does not measure real LLM summary quality or replace the real Ollama execution.
+**Note:** This is simulated verification using FakeLLM. It validates memory-management logic but does not measure real LLM summary quality or replace real Ollama execution.
 
----
-
-## Automated Testing
+## 11. Automated Testing
 
 The project uses `pytest` for automated testing.
 
@@ -506,7 +509,7 @@ Run the complete test suite:
 python -m pytest -v
 ```
 
-### Final Test Results
+### Latest Test Results
 
 Actual test execution:
 
@@ -520,17 +523,24 @@ tests/test_budget.py::test_system_budget_exceeded PASSED
 tests/test_budget.py::test_output_budget_exceeded PASSED
 tests/test_budget.py::test_context_budget_exceeded PASSED
 tests/test_budget.py::test_history_budget_exceeded PASSED
+tests/test_budget.py::test_chat_checks_budget_before_llm_call PASSED
+tests/test_budget.py::test_summarization_checks_budget_before_llm_call PASSED
 
 tests/test_sliding_window.py::test_sliding_window PASSED
 tests/test_sliding_window.py::test_system_prompt_preserved PASSED
+tests/test_sliding_window.py::test_sliding_window_does_not_duplicate_summary PASSED
+tests/test_sliding_window.py::test_sliding_window_rejects_oversized_summary PASSED
 
 tests/test_summarization.py::test_important_fact_survives_summary PASSED
 tests/test_summarization.py::test_summary_preserved_in_messages PASSED
 tests/test_summarization.py::test_rebuild_messages_includes_summary_only_once PASSED
 tests/test_summarization.py::test_finalize_does_not_duplicate_existing_summary PASSED
+tests/test_summarization.py::test_extract_multi_word_name PASSED
+tests/test_summarization.py::test_verify_important_fact_uses_exact_word_boundary PASSED
+tests/test_summarization.py::test_empty_summary_does_not_erase_conversation PASSED
 
 ==================================================
-11 passed in 1.46s
+18 passed in 1.49s
 ==================================================
 ```
 
@@ -538,32 +548,37 @@ tests/test_summarization.py::test_finalize_does_not_duplicate_existing_summary P
 
 | Test File | Tests | Result |
 |---|---:|---|
-| `test_budget.py` | 5 | 5 PASSED |
-| `test_sliding_window.py` | 2 | 2 PASSED |
-| `test_summarization.py` | 4 | 4 PASSED |
-| **Total** | **11** | **11 PASSED** |
+| `test_budget.py` | 7 | 7 PASSED |
+| `test_sliding_window.py` | 4 | 4 PASSED |
+| `test_summarization.py` | 7 | 7 PASSED |
+| **Total** | **18** | **18 PASSED** |
 
 ### Test Coverage
 
 The automated tests verify:
 
-1. Token budget validation within the configured limit.
+1. Token-budget validation within configured limits.
 2. System prompt budget enforcement.
 3. Output budget enforcement.
 4. Context budget enforcement.
 5. Conversation history budget enforcement.
-6. Sliding-window behaviour.
-7. System prompt preservation.
-8. Important fact preservation during summarisation.
-9. Summary preservation after applying the sliding window.
-10. Duplicate summary prevention during message rebuilding.
-11. Duplicate summary prevention during finalisation.
+6. Budget checking before normal LLM calls.
+7. Budget checking before summarisation calls.
+8. Sliding-window behaviour.
+9. System prompt preservation.
+10. Duplicate-summary prevention in the sliding window.
+11. Oversized-summary rejection.
+12. Important-fact preservation during summarisation.
+13. Summary preservation after applying the sliding window.
+14. Duplicate-summary prevention during message rebuilding.
+15. Duplicate-summary prevention during finalisation.
+16. Multi-word name extraction.
+17. Exact-word fact verification.
+18. Safe handling of empty summarisation responses.
 
-**Result:** All 11 automated tests passed successfully.
+**Result: All 18 automated tests passed successfully.**
 
----
-
-## Saving Complete Terminal Output
+## 12. Saving Complete Terminal Output
 
 To save the complete application output for later inspection:
 
@@ -577,7 +592,7 @@ Open the output file:
 notepad run_output.txt
 ```
 
-To display only the final 100 lines:
+To display the final 100 lines:
 
 ```powershell
 Get-Content run_output.txt -Tail 100
@@ -585,9 +600,7 @@ Get-Content run_output.txt -Tail 100
 
 This captures both standard output and error output.
 
----
-
-## Key Features
+## 13. Key Features
 
 - Sliding-window conversation memory.
 - Automatic summarisation of older conversation history.
@@ -597,17 +610,17 @@ This captures both standard output and error output.
 - Token counting using `tiktoken`.
 - LLM-based conversation summarisation.
 - Chunk-based summarisation.
-- Duplicate summary prevention.
-- Important fact extraction and preservation.
-- Important fact verification.
+- Duplicate-summary prevention.
+- Multi-word important-fact extraction.
+- Important-fact preservation and verification.
+- Oversized-summary protection.
+- Safe handling of empty summarisation responses.
 - Final conversation memory generation.
 - Fast FakeLLM verification without API calls.
 - Automated testing with pytest.
 - Local LLM execution using Ollama.
 
----
-
-## Learning Outcomes
+## 14. Learning Outcomes
 
 Through this project, the following concepts were implemented and demonstrated:
 
@@ -618,21 +631,21 @@ Through this project, the following concepts were implemented and demonstrated:
 5. Maintaining important facts across long conversations.
 6. Implementing chunk-based conversation summarisation.
 7. Preventing duplicate summary content.
-8. Integrating a local LLM through an OpenAI-compatible API.
-9. Implementing regression tests for conversation memory.
-10. Testing conversation-memory functionality using pytest.
+8. Handling oversized summaries.
+9. Integrating a local LLM through an OpenAI-compatible API.
+10. Implementing regression tests for conversation memory.
+11. Testing memory-management functionality using pytest.
+12. Verifying a 20-turn conversation using a real local LLM.
 
----
-
-## Conclusion
+## 15. Conclusion
 
 This project demonstrates how an LLM-based application can manage long conversations efficiently using sliding-window memory, automatic summarisation, and token-budget validation.
 
 The recorded 20-turn Ollama conversation demonstrated summary generation and preservation of important information from the beginning of the conversation.
 
-The implementation also prevents duplicate summaries and validates system, history, context, output, and total token budgets.
+The implementation also includes duplicate-summary prevention, oversized-summary protection, multi-word name extraction, exact-word fact verification, and safe handling of unsuccessful summarisation.
 
-The quick FakeLLM verification passed all five checks, and the final automated test suite passed all 11 tests.
+The quick FakeLLM verification passed all five checks, and the latest automated test suite passed all 18 tests.
 
 **Project Status: Completed Successfully**
 
