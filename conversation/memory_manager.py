@@ -348,82 +348,64 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def summarize_old_messages(self, force=False):
+        """
+        Summarise older conversation turns while always preserving the newest
+        complete user turn as active conversation history.
 
-        # Get conversation history.
-        history = self.get_history()
-
-        # Exclude any previously stored summary from normal history.
-        summary_contents = set()
-
-        if self.summary:
-            summary_contents = {
-                self.summary,
-                "Summary of earlier conversation:\n" + self.summary
-            }
-
-        history = [
-            message
-            for message in history
-            if not (
-                message.get("role") == "assistant"
-                and message.get("content", "") in summary_contents
-            )
-        ]
-
-        # Count only actual conversation history.
-        history_tokens = self.counter.count_messages(
-            history
-        )
+        The newest turn is never moved into the summary just because it alone
+        exceeds SUMMARY_THRESHOLD. If that turn cannot fit HISTORY_BUDGET,
+        fail clearly rather than silently dropping the user's latest request.
+        """
+        history = self.split_summary_and_history()
+        history_tokens = self.counter.count_messages(history)
 
         print(
-            f"\nHistory tokens before summarisation: "
-            f"{history_tokens}",
-            flush=True
+            f"\\nHistory tokens before summarisation: {history_tokens}",
+            flush=True,
         )
+        print(f"Summary threshold: {SUMMARY_THRESHOLD}", flush=True)
 
-        print(
-            f"Summary threshold: {SUMMARY_THRESHOLD}",
-            flush=True
-        )
-
-        if (
-            not force
-            and history_tokens <= SUMMARY_THRESHOLD
-        ):
-
-            print(
-                "Summary threshold not reached.",
-                flush=True
-            )
-
+        if not force and history_tokens <= SUMMARY_THRESHOLD:
+            print("Summary threshold not reached.", flush=True)
             return False
 
-        # Keep the newest complete turns only while their combined
-        # token count stays within the summary threshold. This ensures
-        # that older turns become eligible for summarisation as soon as
-        # the full history exceeds SUMMARY_THRESHOLD.
-        #
-        # MAX_RECENT_TURNS remains the upper limit, but it no longer
-        # prevents summarisation when those turns themselves are too large.
-        candidate_turns = self.get_recent_turns(history)
+        if not history:
+            print("No conversation history available to summarise.", flush=True)
+            return False
 
-        selected_turns = []
-        retained_tokens = 0
-
-        for turn_messages in reversed(candidate_turns):
-
-            turn_tokens = self.counter.count_messages(
-                turn_messages
+        # Always retain the newest complete user turn as active history.
+        turns = self.get_recent_turns(history)
+        if not turns:
+            raise ValueError(
+                "No complete recent conversation turn is available. "
+                "Check MAX_RECENT_TURNS and the conversation message roles."
             )
 
+        latest_turn = turns[-1]
+        latest_turn_tokens = self.counter.count_messages(latest_turn)
+
+        if latest_turn_tokens > HISTORY_BUDGET:
+            raise ValueError(
+                "The latest conversation turn exceeds the history budget and "
+                "cannot safely be sent to the LLM. "
+                f"Turn tokens: {latest_turn_tokens}; "
+                f"history budget: {HISTORY_BUDGET}. "
+                "Shorten the latest user message and try again."
+            )
+
+        # Keep the latest turn unconditionally. Add earlier turns only while
+        # the retained history remains within the summary threshold.
+        selected_turns = [latest_turn]
+        retained_tokens = latest_turn_tokens
+
+        for turn_messages in reversed(turns[:-1]):
+            turn_tokens = self.counter.count_messages(turn_messages)
             if retained_tokens + turn_tokens > SUMMARY_THRESHOLD:
                 break
-
             selected_turns.append(turn_messages)
             retained_tokens += turn_tokens
 
         selected_turns.reverse()
-
         recent_messages = [
             message
             for turn_messages in selected_turns
@@ -431,95 +413,78 @@ class ConversationMemory:
         ]
 
         recent_count = len(recent_messages)
-
-        old_messages = (
-            history[:-recent_count]
-            if recent_count
-            else history
-        )
+        old_messages = history[:-recent_count] if recent_count else history
 
         if not old_messages:
-
             print(
-                "No older messages available for summarisation.",
-                flush=True
+                "No older messages available for summarisation; "
+                "the latest turn remains in active history.",
+                flush=True,
             )
-
             return False
 
-        print(
-            "\nSummarising older conversation...",
-            flush=True
-        )
+        print("\\nSummarising older conversation...", flush=True)
 
         summarisation_input = []
-
-        # Include previous summary.
         if self.summary:
-
             summarisation_input.append({
                 "role": "assistant",
-                "content": self.summary
+                "content": self.summary,
             })
+        summarisation_input.extend(old_messages)
 
-        summarisation_input.extend(
-            old_messages
-        )
-
-        # Include verified important facts.
         facts = self.get_verified_facts()
-
         if facts:
-
             summarisation_input.append({
                 "role": "user",
-                "content": facts
+                "content": facts,
             })
 
-        new_summary = self.summarize_in_chunks(
-            summarisation_input
-        )
-
-        if new_summary and new_summary.strip():
-
-            self.summary = new_summary.strip()
-
-            self.preserve_important_facts()
-
-            self.messages = [
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT
-                },
-                {
-                    "role": "assistant",
-                    "content": self.summary
-                }
-            ]
-
-            self.messages.extend(
-                recent_messages
-            )
-
+        new_summary = self.summarize_in_chunks(summarisation_input)
+        if not new_summary or not new_summary.strip():
             print(
-                "Summary updated successfully.",
-                flush=True
+                "Summary generation returned empty content; "
+                "the original conversation history is preserved.",
+                flush=True,
+            )
+            return False
+
+        # Commit only after a valid summary has been generated.
+        previous_summary = self.summary
+        self.summary = new_summary.strip()
+        self.preserve_important_facts()
+
+        summary_tokens = self.counter.count_messages([{
+            "role": "assistant",
+            "content": self.summary,
+        }])
+        if summary_tokens > HISTORY_BUDGET:
+            self.summary = previous_summary
+            raise ValueError(
+                "The generated summary, including preserved facts, exceeds "
+                "the history budget. Original summary and history preserved. "
+                f"Summary tokens: {summary_tokens}; "
+                f"history budget: {HISTORY_BUDGET}."
             )
 
-            print(
-                "Summary token count:",
-                self.counter.count_text(self.summary),
-                flush=True
-            )
+        self.messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "assistant", "content": self.summary},
+            *recent_messages,
+        ]
 
-            return True
-
+        print("Summary updated successfully.", flush=True)
         print(
-            "Summary generation returned empty content.",
-            flush=True
+            "Summary token count:",
+            self.counter.count_text(self.summary),
+            flush=True,
         )
-
-        return False
+        print(
+            "Recent active-turn token count:",
+            latest_turn_tokens,
+            flush=True,
+        )
+        return True
 
     # --------------------------------------------------
     # SUMMARISE IN CHUNKS

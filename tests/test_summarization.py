@@ -343,3 +343,55 @@ def test_chat_rolls_back_failed_summarization_and_retry_does_not_duplicate_user_
         )
     ]
     assert len(matching_user_messages) == 1
+
+
+def test_oversized_latest_turn_is_preserved_during_summarization():
+    """Older turns may be summarised, but the latest user turn stays active."""
+    from conversation.config import HISTORY_BUDGET, SUMMARY_THRESHOLD
+
+    memory = ConversationMemory(FakeLLM())
+
+    # Add an earlier complete turn that should be eligible for summarisation.
+    memory.add_message("user", "Earlier conversation: remember project context.")
+    memory.add_message(
+        "assistant",
+        "The earlier project context has been recorded.",
+    )
+
+    # Build a latest user turn that exceeds the summary threshold but still
+    # fits the history budget. This reproduces the edge case that previously
+    # allowed the latest turn to be included in the old-message summary.
+    latest_content = "latest request detail " * 700
+    latest_message = {"role": "user", "content": latest_content}
+
+    while (
+        memory.counter.count_messages([latest_message]) <= SUMMARY_THRESHOLD
+    ):
+        latest_content += " latest request detail"
+        latest_message = {"role": "user", "content": latest_content}
+
+    latest_turn_tokens = memory.counter.count_messages([latest_message])
+    assert latest_turn_tokens > SUMMARY_THRESHOLD
+    assert latest_turn_tokens <= HISTORY_BUDGET
+
+    memory.add_message("user", latest_content)
+
+    # The full history is above the threshold, so older content must be
+    # summarised while the oversized latest user turn remains untouched.
+    assert memory.history_token_count() > SUMMARY_THRESHOLD
+    result = memory.summarize_old_messages()
+
+    assert result is True
+    assert memory.summary
+    assert latest_content not in memory.summary
+
+    latest_user_messages = [
+        message
+        for message in memory.messages
+        if (
+            message.get("role") == "user"
+            and message.get("content") == latest_content
+        )
+    ]
+    assert len(latest_user_messages) == 1
+
