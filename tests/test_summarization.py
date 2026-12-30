@@ -1,6 +1,6 @@
+import pytest
+
 from conversation.memory_manager import ConversationMemory
-
-
 
 class FakeLLM:
 
@@ -268,3 +268,18 @@ def test_preserve_important_facts_uses_exact_matching():
     memory.preserve_important_facts()
 
     assert "User name: Arun" in memory.summary
+def test_prepare_messages_stops_when_summarization_fails():
+    """Ensure failed summarisation stops the LLM request."""
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summarize_old_messages = lambda: False
+
+    memory.split_summary_and_history = lambda: [
+        {"role": "user", "content": "My name is Arun"}
+    ]
+
+    memory.counter.count_messages = lambda messages: 2500
+
+    with pytest.raises(RuntimeError, match="Conversation summarisation failed"):
+        memory.prepare_messages()

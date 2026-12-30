@@ -40,6 +40,7 @@ The project implements the following requirements:
 - Prevent duplicate summaries.
 - Handle oversized summaries safely.
 - Handle unsuccessful or empty summarisation responses.
+- Stop the LLM request if summarisation fails, without discarding original conversation history.
 - Reject an oversized latest conversation turn when it cannot fit within the available history budget.
 - Test sliding-window, summarisation, and budget-management functionality.
 
@@ -318,11 +319,22 @@ This avoids arbitrary truncation that could remove important facts.
 
 ### 7.8 Summarisation Failure Handling
 
+The memory manager handles unsuccessful summarisation safely.
+
 If the LLM returns an empty summary, the existing conversation and summary are preserved.
 
-The implementation avoids replacing valid stored memory with an unsuccessful summarisation result.
+If summarisation fails when preparing conversation messages:
 
-A regression test verifies that an unsuccessful summarisation attempt does not erase stored messages or important facts.
+1. The application detects that summarisation was unsuccessful.
+2. The original conversation history is preserved.
+3. A clear `RuntimeError` is raised.
+4. The LLM request is stopped rather than continuing with potentially excessive history.
+
+The error message explains that summarisation failed and that the original conversation history has been preserved.
+
+This prevents the application from silently sending an untrimmed conversation to the LLM when the required summarisation could not be completed.
+
+A dedicated regression test verifies this failure-handling behaviour.
 
 ## 8. Running the Application
 
@@ -537,22 +549,32 @@ The latest local test execution completed successfully.
 
 ```text
 ==================================================
-21 passed
+collected 22 items
+
+tests/test_budget.py
+7 passed
+
+tests/test_sliding_window.py
+6 passed
+
+tests/test_summarization.py
+9 passed
+
+==================================================
+22 passed in 1.50s
 ==================================================
 ```
 
-**Result: All 21 automated tests passed successfully.**
+**Result: All 22 automated tests passed successfully.**
 
 ### Latest Test Summary
-
-The latest local test run collected and passed 21 tests. The additional regression test verifies that `prepare_messages()` applies the sliding window even when the history is below the 2,000-token summarisation threshold.
 
 | Test File | Tests | Result |
 |---|---:|---|
 | `test_budget.py` | 7 | 7 PASSED |
 | `test_sliding_window.py` | 6 | 6 PASSED |
-| `test_summarization.py` | 8 | 8 PASSED |
-| **Total** | **21** | **21 PASSED** |
+| `test_summarization.py` | 9 | 9 PASSED |
+| **Total** | **22** | **22 PASSED** |
 
 ### Test Coverage
 
@@ -579,6 +601,57 @@ The automated tests verify:
 19. Safe handling of empty summarisation responses.
 20. Exact matching when preserving important facts.
 21. Applying the sliding window when history is below the summarisation threshold.
+22. Stopping message preparation when summarisation fails, while preserving the original conversation history.
+
+### New Regression Test
+
+The following test was added to `tests/test_summarization.py`:
+
+```python
+def test_prepare_messages_stops_when_summarization_fails():
+    """Ensure failed summarisation stops the LLM request."""
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summarize_old_messages = lambda: False
+
+    memory.split_summary_and_history = lambda: [
+        {"role": "user", "content": "My name is Arun"}
+    ]
+
+    memory.counter.count_messages = lambda messages: 2500
+
+    with pytest.raises(RuntimeError, match="Conversation summarisation failed"):
+        memory.prepare_messages()
+```
+
+This test verifies that when conversation history exceeds the summarisation threshold and summarisation fails, the application raises a `RuntimeError` instead of continuing with the LLM request.
+
+### Individual Test Execution
+
+Run budget tests:
+
+```powershell
+python -m pytest tests/test_budget.py -v
+```
+
+Run sliding-window tests:
+
+```powershell
+python -m pytest tests/test_sliding_window.py -v
+```
+
+Run summarisation tests:
+
+```powershell
+python -m pytest tests/test_summarization.py -v
+```
+
+Run only the new summarisation-failure regression test:
+
+```powershell
+python -m pytest tests/test_summarization.py::test_prepare_messages_stops_when_summarization_fails -v
+```
 
 ## 12. Saving Complete Terminal Output
 
@@ -621,6 +694,9 @@ This captures both standard output and error output.
 - Oversized-summary protection.
 - Oversized latest-turn protection.
 - Safe handling of empty summarisation responses.
+- Safe handling of summarisation failures.
+- Preservation of original history when summarisation fails.
+- Prevention of LLM calls after unsuccessful message preparation.
 - Final conversation memory generation.
 - Fast FakeLLM verification without API calls.
 - Automated testing with pytest.
@@ -642,6 +718,8 @@ Through this project, the following concepts were implemented and demonstrated:
 10. Implementing regression tests for conversation memory.
 11. Testing memory-management functionality using pytest.
 12. Verifying a 20-turn conversation using a real local LLM.
+13. Handling summarisation failures without silently discarding conversation history.
+14. Preventing unsafe LLM requests when message preparation fails.
 
 ## 15. Conclusion
 
@@ -651,9 +729,11 @@ The recorded 20-turn Ollama conversation demonstrated summary generation and pre
 
 The implementation also includes duplicate-summary prevention, oversized-summary protection, complete-turn handling, multi-word name extraction, exact-word fact verification, and safe handling of unsuccessful summarisation.
 
-The FakeLLM quick verification passed all five checks, and the latest automated test suite passed all 21 tests. The quick verification is a simulated memory-management test and is separate from the recorded live Ollama execution.
+The FakeLLM quick verification passed all five checks.
 
-**Project Status: Implementation, recorded 20-turn Ollama execution, quick FakeLLM verification, and 21 automated tests completed successfully.**
+The latest automated test suite passed all 22 tests, including the additional regression test for summarisation failure.
+
+**Project Status: Implementation, recorded 20-turn Ollama execution, quick FakeLLM verification, and 22 automated tests completed successfully.**
 
 ---
 

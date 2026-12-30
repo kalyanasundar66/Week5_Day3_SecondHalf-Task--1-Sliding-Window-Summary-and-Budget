@@ -641,7 +641,6 @@ class ConversationMemory:
     # PREPARE MESSAGES FOR LLM
     # --------------------------------------------------
 
-
     def prepare_messages(self):
         """Summarise old turns when needed, then enforce the sliding window."""
         actual_history = self.split_summary_and_history()
@@ -656,14 +655,15 @@ class ConversationMemory:
             summary_updated = self.summarize_old_messages()
 
             if not summary_updated:
-                # Do not discard unsummarised conversation content. Leave the
-                # history intact; the budget check in chat() will fail safely
-                # if the request cannot fit.
-                return self.rebuild_messages()
+                raise RuntimeError(
+                    "Conversation summarisation failed. "
+                    "The original conversation history has been preserved. "
+                    "LLM request was stopped to prevent context loss."
+                )
 
-        # Apply the window even below the summary threshold so MAX_RECENT_TURNS
-        # is consistently enforced on every LLM request.
+        # Apply the sliding window before every LLM request.
         self.sliding_window()
+
         return self.messages
 
     # --------------------------------------------------
