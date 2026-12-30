@@ -1,4 +1,3 @@
-
 import re
 
 from conversation.config import (
@@ -7,6 +6,7 @@ from conversation.config import (
     MAX_RECENT_TURNS,
     SUMMARY_TARGET_TOKENS,
     OUTPUT_BUDGET,
+    HISTORY_BUDGET,
 )
 
 from conversation.token_counter import TokenCounter
@@ -183,7 +183,7 @@ class ConversationMemory:
         if self.summary:
 
             rebuilt.append({
-                "role": "system",
+                "role": "assistant",
                 "content": (
                     "Summary of earlier conversation:\n"
                     + self.summary
@@ -197,17 +197,54 @@ class ConversationMemory:
         return rebuilt
 
     # --------------------------------------------------
-    # SLIDING WINDOW
+    # TOKEN-AWARE SLIDING WINDOW
     # --------------------------------------------------
 
     def sliding_window(self):
 
         history = self.get_history()
 
-        recent_messages = self.get_recent_messages(
-            history
+        # Start with the summary token count.
+        summary_message = []
+
+        if self.summary:
+
+            summary_message = [
+                {
+                    "role": "assistant",
+                    "content": self.summary
+                }
+            ]
+
+        summary_tokens = self.counter.count_messages(
+            summary_message
         )
 
+        remaining_budget = HISTORY_BUDGET - summary_tokens
+
+        # Retain the newest messages that fit.
+        recent_messages = []
+        used_tokens = 0
+
+        recent_limit = MAX_RECENT_TURNS * 2
+
+        candidate_messages = history[-recent_limit:]
+
+        for message in reversed(candidate_messages):
+
+            message_tokens = self.counter.count_messages(
+                [message]
+            )
+
+            if used_tokens + message_tokens > remaining_budget:
+                break
+
+            recent_messages.append(message)
+            used_tokens += message_tokens
+
+        recent_messages.reverse()
+
+        # Rebuild active conversation.
         self.messages = [
             {
                 "role": "system",
@@ -215,25 +252,42 @@ class ConversationMemory:
             }
         ]
 
-        # Preserve the conversation summary.
         if self.summary:
 
             self.messages.append({
-                "role": "system",
+                "role": "assistant",
                 "content": self.summary
             })
 
-        # Preserve the latest conversation turns.
         self.messages.extend(recent_messages)
 
         print(
-            "\nSliding window applied.",
+            "\nToken-aware sliding window applied.",
             flush=True
         )
 
         print(
-            "Recent messages retained:",
-            len(recent_messages),
+            f"Summary tokens: {summary_tokens}",
+            flush=True
+        )
+
+        print(
+            f"Recent history tokens: {used_tokens}",
+            flush=True
+        )
+
+        print(
+            f"Total history tokens: {summary_tokens + used_tokens}",
+            flush=True
+        )
+
+        print(
+            f"History budget: {HISTORY_BUDGET}",
+            flush=True
+        )
+
+        print(
+            f"Recent messages retained: {len(recent_messages)}",
             flush=True
         )
 
@@ -338,7 +392,7 @@ class ConversationMemory:
                     "content": SYSTEM_PROMPT
                 },
                 {
-                    "role": "system",
+                    "role": "assistant",
                     "content": self.summary
                 }
             ]
@@ -417,9 +471,14 @@ class ConversationMemory:
                 flush=True
             )
 
+            # Build the exact messages sent to the LLM.
+            summary_messages = self.llm.build_summary_messages(
+                chunk
+            )
+
             # Check budget before every summarisation call.
             self.budget.check_budget(
-                chunk,
+                summary_messages,
                 context="",
                 output_tokens=SUMMARY_TARGET_TOKENS
             )
@@ -479,18 +538,21 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def prepare_messages(self):
+ 
+      history_tokens = self.history_token_count()
 
-        history_tokens = self.history_token_count()
+      if history_tokens > SUMMARY_THRESHOLD:
 
-        if history_tokens > SUMMARY_THRESHOLD:
-
-            self.summarize_old_messages()
+        self.summarize_old_messages()
 
         if self.summary:
 
-            self.sliding_window()
+         self.sliding_window()
+ 
+        # Sliding window already rebuilds the messages.
+        return self.messages
 
-        return self.rebuild_messages()
+      return self.rebuild_messages()
 
     # --------------------------------------------------
     # CHAT
@@ -527,7 +589,7 @@ class ConversationMemory:
         # Generate response.
         answer = self.llm.chat(
             messages,
-            max_tokens=250
+            max_tokens=OUTPUT_BUDGET
         )
 
         # Store assistant response.
@@ -609,17 +671,16 @@ class ConversationMemory:
 
     def verify_important_fact(self, fact):
 
-        fact = str(fact).lower()
+        """
+        Verify that an important fact exists
+        in the generated conversation summary.
+        """
 
-        searchable_text = (
-            self.summary
-            + " "
-            + str(self.messages)
-            + " "
-            + self.get_verified_facts()
-        ).lower()
+        fact = str(fact).strip().lower()
 
-        return fact in searchable_text
+        summary_text = str(self.summary).lower()
+
+        return fact in summary_text
 
     # --------------------------------------------------
     # DISPLAY MEMORY

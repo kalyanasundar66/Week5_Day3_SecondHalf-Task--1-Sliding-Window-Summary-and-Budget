@@ -1,10 +1,30 @@
 from conversation.memory_manager import ConversationMemory
 
 
+
 class FakeLLM:
 
     def chat(self, messages, max_tokens=1000):
         return "Test response"
+
+    def build_summary_messages(self, messages):
+
+        summary_prompt = """
+You are a conversation memory assistant.
+Summarise the supplied conversation accurately.
+Preserve important factual details.
+"""
+
+        return [
+            {
+                "role": "system",
+                "content": summary_prompt
+            },
+            {
+                "role": "user",
+                "content": str(messages)
+            }
+        ]
 
     def summarize(self, messages):
         return (

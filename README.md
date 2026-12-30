@@ -2,21 +2,21 @@
 
 ## Week 5 – Day 3 – Second Half – Task 1
 
-A Python-based conversation memory management system that implements **sliding-window memory, automatic conversation summarisation, token counting, and token-budget validation** using an LLM.
+A Python-based LLM conversation memory management system implementing **sliding-window memory, automatic conversation summarisation, token counting, and token-budget validation**.
 
-The project demonstrates how an AI application can maintain important conversation context while reducing token consumption and managing limited context windows.
+This project demonstrates how an AI application can maintain important conversation context while reducing token consumption and managing limited context windows.
 
 ---
 
 ## Project Overview
 
-Large Language Models (LLMs) have limited context windows. As conversations become longer, sending the complete conversation history with every request increases token consumption and may exceed the model's context limit.
+Large Language Models (LLMs) have limited context windows. As conversations become longer, sending the entire conversation history with every request increases token consumption and may exceed the model's context limit.
 
-This project addresses that problem through three main techniques:
+This project addresses that challenge through three main techniques:
 
-1. **Sliding Window:** Retains the system prompt and the most recent conversation turns.
-2. **Conversation Summarisation:** Summarises older conversation messages when the history exceeds a configured token threshold.
-3. **Token Budget Management:** Checks token usage before every LLM request to ensure it stays within the configured limits.
+1. **Sliding Window:** Preserves the system prompt, conversation summary, and the most recent conversation messages.
+2. **Conversation Summarisation:** Summarises older conversation messages when the conversation history exceeds a configured token threshold.
+3. **Token Budget Management:** Checks token usage before every LLM request to ensure the request stays within configured limits.
 
 The application runs a 20-turn conversation and verifies that important information from the beginning of the conversation survives summarisation.
 
@@ -27,11 +27,11 @@ The application runs a 20-turn conversation and verifies that important informat
 The project implements the following requirements:
 
 - Implement a sliding window that always preserves the system prompt.
-- Retain only the most recent conversation turns.
+- Retain the most recent conversation turns.
 - Summarise older conversation messages when history exceeds 2,000 tokens.
 - Configure token budgets:
   - System prompt: 500 tokens
-  - History: 3,000 tokens
+  - Conversation history: 3,000 tokens
   - Context: 2,000 tokens
   - Output: 1,000 tokens
 - Check token usage before every LLM call.
@@ -44,7 +44,7 @@ The project implements the following requirements:
 ## Project Structure
 
 ```text
-Sliding Window-Summary and Budget/
+Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget/
 │
 ├── conversation/
 │   ├── __init__.py
@@ -62,7 +62,6 @@ Sliding Window-Summary and Budget/
 │
 ├── main.py
 ├── requirements.txt
-├── .env
 ├── .env.example
 ├── .gitignore
 └── README.md
@@ -79,8 +78,10 @@ Sliding Window-Summary and Budget/
 | `memory_manager.py` | Implements conversation memory, sliding window, and summarisation. |
 | `main.py` | Runs the 20-turn conversation and verifies important facts. |
 | `test_sliding_window.py` | Tests sliding-window behaviour and system prompt preservation. |
-| `test_summarization.py` | Tests important fact preservation and summary handling. |
+| `test_summarization.py` | Tests summary handling and important fact preservation. |
 | `test_budget.py` | Tests token-budget validation. |
+| `.env.example` | Provides example environment configuration. |
+| `.gitignore` | Excludes environment files and generated files from Git. |
 
 ---
 
@@ -103,13 +104,13 @@ Sliding Window-Summary and Budget/
 ### 1. Clone the Repository
 
 ```powershell
-git clone https://github.com/kalyanasundar66/Week5_Day3_SecondHalf-Task-1-Sliding-Window-Summary-and-Budget.git
+git clone https://github.com/kalyanasundar66/Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget.git
 ```
 
 Navigate to the project directory:
 
 ```powershell
-cd "Sliding Window-Summary and Budget"
+cd Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget
 ```
 
 ### 2. Create a Virtual Environment
@@ -127,12 +128,16 @@ Activate the virtual environment:
 ### 3. Install Dependencies
 
 ```powershell
+python -m pip install --upgrade pip
+```
+
+```powershell
 pip install -r requirements.txt
 ```
 
 ### 4. Configure Environment Variables
 
-Create a `.env` file in the project root.
+Create a local `.env` file in the project root using `.env.example` as a reference.
 
 Example configuration:
 
@@ -146,15 +151,15 @@ GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-**Note:** Ollama is the provider used for the successful local execution. A Groq API key is only needed when switching to the Groq provider.
+**Note:** Ollama was used for the successful local execution. A Groq API key is required only when switching to the Groq provider.
 
 Never commit your actual `.env` file or API keys to GitHub.
 
-### 5. Download the Ollama Model
+### 5. Install and Configure Ollama
 
 Install Ollama if it is not already installed.
 
-Pull the model:
+Download the required model:
 
 ```powershell
 ollama pull qwen2.5:1.5b
@@ -172,7 +177,7 @@ Start Ollama if it is not already running:
 ollama serve
 ```
 
-If Ollama is already running in the background, you do not need to start another server.
+If Ollama is already running in the background, there is no need to start another server.
 
 ---
 
@@ -188,7 +193,7 @@ The token budgets are defined in `conversation/config.py`.
 | Output | 1,000 |
 | **Total** | **6,500** |
 
-Additional memory settings:
+### Additional Memory Settings
 
 ```python
 SUMMARY_THRESHOLD = 2000
@@ -196,11 +201,11 @@ MAX_RECENT_TURNS = 5
 SUMMARY_TARGET_TOKENS = 1000
 ```
 
-### Explanation
+### Configuration Explanation
 
 - `SUMMARY_THRESHOLD`: Triggers summarisation when conversation history exceeds 2,000 tokens.
-- `MAX_RECENT_TURNS`: Keeps the latest five conversation turns.
-- `SUMMARY_TARGET_TOKENS`: Target size for generated summaries.
+- `MAX_RECENT_TURNS`: Sets the maximum number of recent user-assistant turns to retain, subject to the history token budget.
+- `SUMMARY_TARGET_TOKENS`: Configures the requested output-token limit for summary generation.
 
 ---
 
@@ -215,8 +220,11 @@ Main responsibilities:
 - Count tokens in text.
 - Count tokens in individual messages.
 - Calculate total conversation token usage.
+- Monitor token consumption before LLM requests.
 
-The application uses token counts to monitor conversation size and prepare messages for LLM requests.
+The token counter helps the application identify when conversation history needs to be summarised or trimmed.
+
+**Implementation note:** `tiktoken` is used for token estimation. Its token counts may differ from the native tokenizer used by Qwen 2.5, so the displayed values should be treated as estimates rather than exact Ollama token usage.
 
 ### 2. Sliding Window
 
@@ -226,21 +234,26 @@ It preserves:
 
 - The original system prompt.
 - The generated conversation summary, when available.
-- The five most recent conversation turns.
+- The most recent conversation messages that fit within the history budget.
+
+The implementation uses both a recent-message limit and token-aware trimming.
 
 Older conversation messages are removed from the active history after their relevant information has been incorporated into the summary.
 
 ### 3. Conversation Summarisation
 
-When conversation history exceeds 2,000 tokens, the application:
+When conversation history exceeds the configured 2,000-token threshold, the application attempts to summarise older conversation messages.
+
+The process:
 
 1. Identifies older conversation messages.
-2. Sends those messages to the LLM for summarisation.
-3. Preserves important information such as names and order IDs.
-4. Stores the generated summary in conversation memory.
-5. Retains the latest five conversation turns.
+2. Divides messages into chunks when necessary.
+3. Sends the chunks to the LLM for summarisation.
+4. Updates the conversation summary.
+5. Retains recent conversation messages.
+6. Preserves important information such as names and order IDs where possible.
 
-The summary is used as additional system context in subsequent LLM requests.
+The generated summary is stored as an assistant-role message and included in subsequent LLM requests.
 
 ### 4. Token Budget Management
 
@@ -256,6 +269,10 @@ It validates:
 
 If a configured budget is exceeded, the application rejects the request rather than proceeding with an over-budget call.
 
+The sliding window and summarisation mechanisms help prepare the conversation before the next LLM request.
+
+**Important:** History can temporarily grow after an assistant response is appended. The application trims and checks the messages again before the next LLM request.
+
 ---
 
 ## Running the Application
@@ -266,7 +283,7 @@ Execute the main application:
 python main.py
 ```
 
-The application runs a 20-turn conversation covering topics such as:
+The application runs a 20-turn conversation covering the following topics:
 
 1. User identification and order ID.
 2. Python programming.
@@ -305,40 +322,42 @@ The application runs a 20-turn conversation covering topics such as:
 
 ### Sliding Window and Summarisation
 
-During the execution, the application detected that the conversation history exceeded the configured 2,000-token threshold.
+During execution, the application detected that conversation history exceeded the configured summarisation threshold.
 
 Example execution output:
 
 ```text
-History tokens before summarisation: 2010
+History tokens before summarisation: 3351
 Summary threshold: 2000
 
 Summarising older conversation...
 Summarising chunk 1/1...
 Summary updated successfully.
 
-Sliding window applied.
-Recent messages retained: 10
+Token-aware sliding window applied.
+Summary tokens: 61
+Recent history tokens: 2929
+Total history tokens: 2990
+History budget: 3000
+Recent messages retained: 8
 ```
 
-The application retained the system prompt, summary, and the latest five conversation turns.
+The number of retained messages varies according to the available token budget.
+
+The application preserves the system prompt, summary, and the most recent messages that fit within the history budget.
 
 ### Final Conversation Summary
 
-The application successfully generated a final summary containing important information from the conversation.
+The application successfully generated a final conversation summary.
 
-Important facts included:
+Important information preserved:
 
 ```text
 User name: Arun
 Order ID: 1001
-
-Learning Python programming.
-Interested in becoming a machine learning engineer.
-Interested in AI and its real-world applications.
 ```
 
-### Important Fact Verification
+### Final Memory Verification
 
 ```text
 ===============================================================
@@ -351,14 +370,26 @@ User name (Arun): PASS
 Order ID (1001): PASS
 
 Final History Token Count:
-1280 tokens
+2056 tokens
 
 ===============================================================
 20-TURN CONVERSATION COMPLETED
 ===============================================================
 ```
 
-**Result:** Both important facts from the beginning of the conversation survived the summarisation process.
+### Final Execution Metrics
+
+| Metric | Actual Result |
+|---|---:|
+| Total conversation turns | 20 |
+| Final summary token count | 914 |
+| Final history token count | 2,056 |
+| Configured history budget | 3,000 |
+| Recent history messages | 5 |
+| User name verification | PASS |
+| Order ID verification | PASS |
+
+**Result:** The 20-turn conversation completed successfully, and both important facts from the beginning of the conversation survived summarisation.
 
 ---
 
@@ -391,7 +422,7 @@ tests/test_summarization.py::test_important_fact_survives_summary PASSED
 tests/test_summarization.py::test_summary_preserved_in_messages PASSED
 
 ==================================================
-8 passed in 1.36s
+8 passed in 1.70s
 ==================================================
 ```
 
@@ -408,16 +439,36 @@ All eight automated tests passed successfully.
 
 ---
 
+## Saving Complete Terminal Output
+
+To save the complete application output for later inspection:
+
+```powershell
+python main.py *> run_output.txt
+```
+
+Open the output file:
+
+```powershell
+notepad run_output.txt
+```
+
+This captures both standard output and error output.
+
+---
+
 ## Key Features
 
 - Sliding-window conversation memory.
 - Automatic summarisation of older conversation history.
-- Preservation of the system prompt.
+- Token-aware history trimming.
+- Preservation of the original system prompt.
 - Configurable token budgets.
 - Token counting using `tiktoken`.
 - LLM-based conversation summarisation.
-- Preservation of important facts.
-- Final memory verification.
+- Chunk-based summarisation.
+- Preservation and verification of important facts.
+- Final conversation memory generation.
 - Automated testing with pytest.
 - Local LLM execution using Ollama.
 
@@ -429,11 +480,12 @@ Through this project, the following concepts were implemented and demonstrated:
 
 1. Understanding context-window limitations in LLM applications.
 2. Implementing sliding-window conversation memory.
-3. Reducing token consumption through summarisation.
+3. Reducing conversation history through summarisation.
 4. Managing token budgets before LLM requests.
 5. Maintaining important facts across long conversations.
-6. Integrating a local LLM through an OpenAI-compatible API.
-7. Testing conversation-memory functionality using pytest.
+6. Implementing chunk-based conversation summarisation.
+7. Integrating a local LLM through an OpenAI-compatible API.
+8. Testing conversation-memory functionality using pytest.
 
 ---
 
@@ -441,7 +493,7 @@ Through this project, the following concepts were implemented and demonstrated:
 
 This project demonstrates how an LLM-based application can manage long conversations efficiently using sliding-window memory, automatic summarisation, and token-budget validation.
 
-The application successfully completed a 20-turn conversation, generated summaries when the history exceeded the configured threshold, and preserved important information from the beginning of the conversation.
+The application successfully completed a 20-turn conversation, generated summaries when the conversation history exceeded the configured threshold, and preserved important information from the beginning of the conversation.
 
 All eight automated tests passed successfully.
 
@@ -455,7 +507,7 @@ All eight automated tests passed successfully.
 
 GitHub: [@kalyanasundar66](https://github.com/kalyanasundar66)
 
-Repository: [Week5 Day3 SecondHalf – Task 1: Sliding Window, Summary and Budget](https://github.com/kalyanasundar66/Week5_Day3_SecondHalf-Task-1-Sliding-Window-Summary-and-Budget)
+Repository: [Week 5 – Day 3 – Second Half – Task 1: Sliding Window, Summary and Budget](https://github.com/kalyanasundar66/Week5_Day3_SecondHalf-Task--1-Sliding-Window-Summary-and-Budget)
 
 ---
 

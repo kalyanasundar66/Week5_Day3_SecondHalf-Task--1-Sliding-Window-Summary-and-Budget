@@ -6,9 +6,10 @@ from conversation.config import (
     GROQ_API_KEY,
     GROQ_MODEL,
     OLLAMA_BASE_URL,
-    OLLAMA_MODEL
+    OLLAMA_MODEL,
+    OUTPUT_BUDGET,
+    SUMMARY_TARGET_TOKENS
 )
-
 
 class LLMClient:
 
@@ -50,14 +51,14 @@ class LLMClient:
     # CHAT COMPLETION
     # -----------------------------------------
 
-    def chat(self, messages, max_tokens=250):
+    def chat(self, messages, max_tokens=OUTPUT_BUDGET):
 
         try:
 
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
-                max_tokens=min(max_tokens, 250),
+                max_tokens=min(max_tokens, OUTPUT_BUDGET),
                 temperature=0.1
             )
 
@@ -79,7 +80,12 @@ class LLMClient:
     # SUMMARISATION
     # -----------------------------------------
 
-    def summarize(self, messages):
+    
+    # -----------------------------------------
+    # BUILD SUMMARISATION MESSAGES
+    # -----------------------------------------
+
+    def build_summary_messages(self, messages):
 
         summary_prompt = """
 You are a conversation memory assistant.
@@ -118,12 +124,22 @@ Return only the factual summary.
             }
         ]
 
+        return summary_messages
+
+    # -----------------------------------------
+    # SUMMARISATION
+    # -----------------------------------------
+
+    def summarize(self, messages):
+
+        summary_messages = self.build_summary_messages(messages)
+
         try:
 
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=summary_messages,
-                max_tokens=250,
+                max_tokens=SUMMARY_TARGET_TOKENS,
                 temperature=0.1
             )
 
