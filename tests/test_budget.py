@@ -1,5 +1,5 @@
 import pytest
-
+from conversation.memory_manager import ConversationMemory
 from conversation.token_counter import TokenCounter
 from conversation.config import OUTPUT_BUDGET
 from conversation.budget_manager import (
@@ -123,3 +123,71 @@ def test_history_budget_exceeded():
             context="",
             output_tokens=OUTPUT_BUDGET
         )
+        
+class BudgetCheckLLM:
+
+    def chat(self, messages, max_tokens):
+        return "Test response."
+
+    def build_summary_messages(self, messages):
+        return [
+            {
+                "role": "system",
+                "content": "Summarise the conversation."
+            },
+            *messages
+        ]
+
+    def summarize(self, messages):
+        return "Short conversation summary."
+
+
+def test_chat_checks_budget_before_llm_call(monkeypatch):
+
+    memory = ConversationMemory(BudgetCheckLLM())
+
+    budget_calls = []
+
+    original_check = memory.budget.check_budget
+
+    def tracked_check(*args, **kwargs):
+        budget_calls.append(True)
+        return original_check(*args, **kwargs)
+
+    monkeypatch.setattr(
+        memory.budget,
+        "check_budget",
+        tracked_check
+    )
+
+    memory.chat("Hello")
+
+    assert len(budget_calls) == 1
+
+
+def test_summarization_checks_budget_before_llm_call(monkeypatch):
+
+    memory = ConversationMemory(BudgetCheckLLM())
+
+    budget_calls = []
+
+    original_check = memory.budget.check_budget
+
+    def tracked_check(*args, **kwargs):
+        budget_calls.append(True)
+        return original_check(*args, **kwargs)
+
+    monkeypatch.setattr(
+        memory.budget,
+        "check_budget",
+        tracked_check
+    )
+
+    memory.summarize_in_chunks([
+        {
+            "role": "user",
+            "content": "Explain machine learning."
+        }
+    ])
+
+    assert len(budget_calls) == 1

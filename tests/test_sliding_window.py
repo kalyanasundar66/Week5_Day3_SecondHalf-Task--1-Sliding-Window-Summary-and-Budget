@@ -1,3 +1,5 @@
+import pytest
+from conversation.config import HISTORY_BUDGET
 from conversation.memory_manager import ConversationMemory
 
 
@@ -49,3 +51,53 @@ def test_system_prompt_preserved():
     memory.sliding_window()
 
     assert memory.messages[0]["role"] == "system"
+    
+def test_sliding_window_does_not_duplicate_summary():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summary = "Earlier conversation summary."
+
+    # Simulate a summary already stored in history.
+    memory.add_message(
+        "assistant",
+        memory.summary
+    )
+
+    memory.add_message(
+        "user",
+        "What did we discuss?"
+    )
+
+    memory.add_message(
+        "assistant",
+        "We discussed the earlier topic."
+    )
+
+    memory.sliding_window()
+
+    # Summary should appear exactly once.
+    summary_messages = [
+        message
+        for message in memory.messages
+        if message.get("content") == memory.summary
+    ]
+
+    assert len(summary_messages) == 1
+
+    # Recent conversation should remain available.
+    assert memory.messages[-2]["content"] == "What did we discuss?"
+    assert memory.messages[-1]["content"] == "We discussed the earlier topic."
+    
+def test_sliding_window_rejects_oversized_summary():
+
+    memory = ConversationMemory(FakeLLM())
+
+    # Create a summary larger than the configured history budget.
+    memory.summary = "oversized " * (HISTORY_BUDGET + 100)
+
+    with pytest.raises(
+        ValueError,
+        match="Conversation summary exceeds history budget"
+    ):
+        memory.sliding_window()

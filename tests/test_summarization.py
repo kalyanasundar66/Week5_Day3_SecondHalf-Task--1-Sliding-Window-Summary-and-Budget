@@ -188,3 +188,72 @@ def test_finalize_does_not_duplicate_existing_summary():
     assert received_text.count("Order ID: 1001") == 1
 
     assert memory.summary == "Final conversation summary."
+
+def test_extract_multi_word_name():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.add_message(
+        "user",
+        "My name is Kalyana Sundar and my order ID is 1001."
+    )
+
+    assert memory.important_facts["name"] == "Kalyana Sundar"
+    assert memory.important_facts["order_id"] == "1001"
+
+def test_verify_important_fact_uses_exact_word_boundary():
+
+    memory = ConversationMemory(FakeLLM())
+
+    memory.summary = "The user's name is Varun."
+
+    assert memory.verify_important_fact("Varun") is True
+    assert memory.verify_important_fact("Arun") is False
+    assert memory.verify_important_fact("") is False
+    
+def test_empty_summary_does_not_erase_conversation():
+
+    class EmptySummaryLLM(FakeLLM):
+
+        def summarize(self, messages):
+            return ""
+
+    memory = ConversationMemory(EmptySummaryLLM())
+
+    # Add enough messages to exceed the summary threshold.
+    memory.add_message(
+        "user",
+        "My name is Kalyana Sundar and my order ID is 1001."
+    )
+
+    for i in range(100):
+
+        memory.add_message(
+            "user",
+            f"Explain machine learning topic {i}. "
+            + ("Please explain this in detail. " * 15)
+        )
+
+        memory.add_message(
+            "assistant",
+            f"Machine learning explanation {i}. "
+            + ("This is an example explanation. " * 15)
+        )
+
+    original_messages = [
+        message.copy()
+        for message in memory.messages
+    ]
+
+    original_summary = memory.summary
+
+    # Empty LLM response should not erase existing messages.
+    result = memory.summarize_old_messages()
+
+    assert result is False
+    assert memory.messages == original_messages
+    assert memory.summary == original_summary
+
+    # Important facts should still be available.
+    assert memory.important_facts["name"] == "Kalyana Sundar"
+    assert memory.important_facts["order_id"] == "1001"

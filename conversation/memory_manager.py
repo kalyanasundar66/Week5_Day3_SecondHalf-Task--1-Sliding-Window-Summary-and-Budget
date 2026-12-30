@@ -78,7 +78,10 @@ class ConversationMemory:
 
         # Extract name only from explicit name statements.
         name_pattern = (
-            r"\bmy name is\s+([A-Za-z][A-Za-z'-]*)"
+            r"\bmy name is\s+"
+            r"([A-Za-z][A-Za-z'-]*"
+            r"(?:\s+[A-Za-z][A-Za-z'-]*){0,3}?)"
+            r"(?=\s+(?:and|but|my|i|order|email|phone)\b|[.,;!?]|$)"
         )
 
         name_match = re.search(
@@ -150,7 +153,6 @@ class ConversationMemory:
     # SPLIT SUMMARY AND HISTORY
     # --------------------------------------------------
 
-   
     def split_summary_and_history(self):
 
         summary_contents = set()
@@ -171,7 +173,6 @@ class ConversationMemory:
         ]
 
         return history
-
 
         # --------------------------------------------------
         # GET RECENT MESSAGES
@@ -238,13 +239,31 @@ class ConversationMemory:
 
     def sliding_window(self):
 
+        # Get conversation history without the system prompt.
         history = self.get_history()
 
-        # Start with the summary token count.
+        # Remove any previously stored summary from normal history.
+        summary_contents = set()
+
+        if self.summary:
+            summary_contents = {
+                self.summary,
+                "Summary of earlier conversation:\n" + self.summary
+            }
+
+        history = [
+            message
+            for message in history
+            if not (
+                message.get("role") == "assistant"
+                and message.get("content", "") in summary_contents
+            )
+        ]
+
+        # Count the current summary separately.
         summary_message = []
 
         if self.summary:
-
             summary_message = [
                 {
                     "role": "assistant",
@@ -256,9 +275,19 @@ class ConversationMemory:
             summary_message
         )
 
+        # Never allow the summary alone to exceed the history budget.
+        if summary_tokens > HISTORY_BUDGET:
+
+            raise ValueError(
+                f"Conversation summary exceeds history budget. "
+                f"Summary tokens: {summary_tokens}, "
+                f"History budget: {HISTORY_BUDGET}. "
+                "The summary must be shortened before continuing."
+            )
+
         remaining_budget = HISTORY_BUDGET - summary_tokens
 
-        # Retain the newest messages that fit.
+        # Select the most recent messages that fit.
         recent_messages = []
         used_tokens = 0
 
@@ -280,7 +309,7 @@ class ConversationMemory:
 
         recent_messages.reverse()
 
-        # Rebuild active conversation.
+        # Rebuild the conversation.
         self.messages = [
             {
                 "role": "system",
@@ -289,7 +318,6 @@ class ConversationMemory:
         ]
 
         if self.summary:
-
             self.messages.append({
                 "role": "assistant",
                 "content": self.summary
@@ -297,35 +325,14 @@ class ConversationMemory:
 
         self.messages.extend(recent_messages)
 
-        print(
-            "\nToken-aware sliding window applied.",
-            flush=True
-        )
+        total_history_tokens = summary_tokens + used_tokens
 
-        print(
-            f"Summary tokens: {summary_tokens}",
-            flush=True
-        )
-
-        print(
-            f"Recent history tokens: {used_tokens}",
-            flush=True
-        )
-
-        print(
-            f"Total history tokens: {summary_tokens + used_tokens}",
-            flush=True
-        )
-
-        print(
-            f"History budget: {HISTORY_BUDGET}",
-            flush=True
-        )
-
-        print(
-            f"Recent messages retained: {len(recent_messages)}",
-            flush=True
-        )
+        print("\nToken-aware sliding window applied.", flush=True)
+        print(f"Summary tokens: {summary_tokens}", flush=True)
+        print(f"Recent history tokens: {used_tokens}", flush=True)
+        print(f"Total history tokens: {total_history_tokens}", flush=True)
+        print(f"History budget: {HISTORY_BUDGET}", flush=True)
+        print(f"Recent messages retained: {len(recent_messages)}", flush=True)
 
     # --------------------------------------------------
     # SUMMARISE OLD MESSAGES
@@ -594,21 +601,21 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def prepare_messages(self):
- 
-      history_tokens = self.history_token_count()
 
-      if history_tokens > SUMMARY_THRESHOLD:
+        history_tokens = self.history_token_count()
 
-        self.summarize_old_messages()
+        if history_tokens > SUMMARY_THRESHOLD:
 
-        if self.summary:
+            self.summarize_old_messages()
 
-         self.sliding_window()
- 
-        # Sliding window already rebuilds the messages.
-        return self.messages
+            if self.summary:
 
-      return self.rebuild_messages()
+                self.sliding_window()
+
+            # Sliding window already rebuilds the messages.
+            return self.messages
+
+        return self.rebuild_messages()
 
     # --------------------------------------------------
     # CHAT
@@ -726,17 +733,26 @@ class ConversationMemory:
     # --------------------------------------------------
 
     def verify_important_fact(self, fact):
-
         """
         Verify that an important fact exists
-        in the generated conversation summary.
+        as a complete word or phrase in the summary.
         """
 
         fact = str(fact).strip().lower()
-
         summary_text = str(self.summary).lower()
 
-        return fact in summary_text
+        if not fact:
+            return False
+
+        pattern = (
+            r"(?<!\w)"
+            + re.escape(fact)
+            + r"(?!\w)"
+        )
+
+        return bool(
+            re.search(pattern, summary_text)
+        )
 
     # --------------------------------------------------
     # DISPLAY MEMORY
