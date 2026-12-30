@@ -15,7 +15,7 @@ Large Language Models (LLMs) have limited context windows. As conversations beco
 This project addresses that challenge through three main techniques:
 
 1. **Sliding Window:** Preserves the system prompt, conversation summary, and most recent conversation messages.
-2. **Conversation Summarisation:** Summarises older conversation messages when history exceeds 2,000 tokens.
+2. **Conversation Summarisation:** Summarises older messages when conversation history exceeds 2,000 tokens.
 3. **Token Budget Management:** Checks token usage before LLM requests to ensure configured limits are respected.
 
 The application runs a 20-turn conversation and verifies that important information from the beginning of the conversation survives summarisation.
@@ -39,6 +39,7 @@ The project implements the following requirements:
 - Preserve user names and order IDs.
 - Prevent duplicate summaries.
 - Handle oversized summaries safely.
+- Handle unsuccessful or empty summarisation responses.
 - Test sliding-window, summarisation, and budget-management functionality.
 
 ## 3. Project Structure
@@ -131,7 +132,7 @@ Upgrade pip:
 python -m pip install --upgrade pip
 ```
 
-Install dependencies:
+Install project dependencies:
 
 ```powershell
 pip install -r requirements.txt
@@ -154,6 +155,7 @@ GROQ_MODEL=openai/gpt-oss-120b
 ```
 
 **Important:**
+
 - Ollama was used for the recorded local execution.
 - A Groq API key is required only when using the Groq provider.
 - Never commit your actual `.env` file or API keys to GitHub.
@@ -283,7 +285,7 @@ Extracted facts are included during summarisation and checked after summary gene
 
 If an important fact is missing from the generated summary, the memory manager adds the verified fact back into the summary.
 
-Fact verification uses word-boundary matching to avoid false positives caused by partial-word matches.
+Fact verification uses exact word-boundary matching to avoid false positives caused by partial-word matches. For example, the name `Arun` should not be considered present just because `Varun` appears in the summary.
 
 ### 7.6 Token Budget Management
 
@@ -310,6 +312,8 @@ This avoids arbitrary truncation that could remove important facts.
 ### 7.8 Summarisation Failure Handling
 
 If the LLM returns an empty summary, the existing conversation and summary are preserved.
+
+The implementation avoids replacing valid stored memory with an unsuccessful summarisation result.
 
 A regression test verifies that an unsuccessful summarisation attempt does not erase stored messages or important facts.
 
@@ -362,7 +366,7 @@ The application displays token usage, summary availability, sliding-window resul
 
 During the recorded execution, conversation history exceeded the 2,000-token summarisation threshold.
 
-At Turn 20:
+At Turn 20, the application reported:
 
 ```text
 History before trimming: 2335 tokens
@@ -370,17 +374,16 @@ History before trimming: 2335 tokens
 History tokens before summarisation: 2254
 Summary threshold: 2000
 
-Summarising older conversation...
-Summarising chunk 1/1...
-Summary updated successfully.
-
 Token-aware sliding window applied.
+
 Summary tokens: 96
 Recent history tokens: 1980
 Total history tokens: 2076
 History budget: 3000
 Recent messages retained: 10
 ```
+
+The application also performed chunk-based summarisation when processing older conversation history.
 
 ### Final Memory Verification
 
@@ -408,7 +411,7 @@ Final execution metrics:
 
 **Result:** The recorded 20-turn Ollama conversation completed successfully. Important information from the beginning of the conversation survived summarisation.
 
-Note: Token counts are estimates from the configured token counter. The final history display includes the stored summary in addition to the recent conversation messages.
+**Note:** Token counts are estimates from the configured token counter. The final history display includes the stored summary in addition to the recent conversation messages.
 
 ## 10. Quick Verification Using FakeLLM
 
@@ -511,7 +514,7 @@ python -m pytest -v
 
 ### Latest Test Results
 
-Actual test execution:
+The latest local test execution completed successfully.
 
 ```text
 ==================================================
@@ -538,9 +541,10 @@ tests/test_summarization.py::test_finalize_does_not_duplicate_existing_summary P
 tests/test_summarization.py::test_extract_multi_word_name PASSED
 tests/test_summarization.py::test_verify_important_fact_uses_exact_word_boundary PASSED
 tests/test_summarization.py::test_empty_summary_does_not_erase_conversation PASSED
+tests/test_summarization.py::test_preserve_important_facts_uses_exact_matching PASSED
 
 ==================================================
-18 passed in 1.49s
+19 passed in 1.55s
 ==================================================
 ```
 
@@ -550,8 +554,8 @@ tests/test_summarization.py::test_empty_summary_does_not_erase_conversation PASS
 |---|---:|---|
 | `test_budget.py` | 7 | 7 PASSED |
 | `test_sliding_window.py` | 4 | 4 PASSED |
-| `test_summarization.py` | 7 | 7 PASSED |
-| **Total** | **18** | **18 PASSED** |
+| `test_summarization.py` | 8 | 8 PASSED |
+| **Total** | **19** | **19 PASSED** |
 
 ### Test Coverage
 
@@ -575,8 +579,9 @@ The automated tests verify:
 16. Multi-word name extraction.
 17. Exact-word fact verification.
 18. Safe handling of empty summarisation responses.
+19. Exact matching when preserving important facts.
 
-**Result: All 18 automated tests passed successfully.**
+<PRIVATE_PERSON> **Result: All 19 automated tests passed successfully.**
 
 ## 12. Saving Complete Terminal Output
 
@@ -613,6 +618,7 @@ This captures both standard output and error output.
 - Duplicate-summary prevention.
 - Multi-word important-fact extraction.
 - Important-fact preservation and verification.
+- Exact word-boundary matching.
 - Oversized-summary protection.
 - Safe handling of empty summarisation responses.
 - Final conversation memory generation.
@@ -645,9 +651,9 @@ The recorded 20-turn Ollama conversation demonstrated summary generation and pre
 
 The implementation also includes duplicate-summary prevention, oversized-summary protection, multi-word name extraction, exact-word fact verification, and safe handling of unsuccessful summarisation.
 
-The quick FakeLLM verification passed all five checks, and the latest automated test suite passed all 18 tests.
+The quick FakeLLM verification passed all five checks, and the latest automated test suite passed all 19 tests.
 
-**Project Status: Completed Successfully**
+**Project Status: Implementation and automated testing completed successfully.**
 
 ---
 
